@@ -1,0 +1,9 @@
+# Generated / local-only — repo mein nahi
+jobs/
+fonts-test/
+test/*.mp4
+test/*.ass
+test/jobs/
+test/frames/
+*.log
+node_modules/

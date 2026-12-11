@@ -1,0 +1,16 @@
+# Railway config — lafzo-server-export
+# Deploy: Railway dashboard -> New Project -> Deploy from GitHub repo
+# (developer-shani/lafzo-server-export) -> service auto-detects Dockerfile.
+# Variables (Railway dashboard -> Variables): EXPORT_KEY=<random key>
+# (MAX_CONCURRENT, MAX_UPLOAD_MB, MAX_DURATION_S Dockerfile mein set hain.)
+
+[build]
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 300
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
+numReplicas = 1

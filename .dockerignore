@@ -1,0 +1,5 @@
+jobs/
+fonts-test/
+test/*.mp4
+test/*.ass
+*.log

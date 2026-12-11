@@ -1,0 +1,362 @@
+// Lafzo Server Export — Phase 1 (Railway Free tier, no card)
+// Zero dependencies: sirf Node stdlib (http, fs, child_process).
+// API:
+//   GET  /health                    -> { ok, version, jobs, rendering }
+//   POST /export  (JSON)            -> { jobId, uploadUrl }  (video abhi nahi, meta pehle)
+//   PUT  /export/:id/video (raw mp4 bytes) -> { status: "queued" } (render shuru)
+//   GET  /export/:id               -> { status, progress, error, downloadUrl }
+//   GET  /export/:id/download      -> MP4 file (Content-Disposition: attachment)
+//   GET  /                         -> chhota status page
+// Render: ffmpeg, 1080x1920 (ya aspect ke mutabiq), 30fps, libx264 VBR
+// max 12 Mbps, yuv420p, AAC 192k 48kHz stereo, +faststart. Captions ASS
+// (ass.js) se burn hote hain. Audio: original (loudnorm sirf opt-in).
+// Safety: EXPORT_KEY header (x-lafzo-key) — agar env mein set hai to lazmi.
+// Limits: MAX_UPLOAD_MB (default 200), MAX_DURATION_S (default 120),
+// MAX_CONCURRENT renders (default 1 — 1 vCPU instance par memory safe).
+"use strict";
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { spawn, execFile } = require("child_process");
+const { buildAss } = require("./ass");
+
+const VERSION = "1.1.0-railway";
+const PORT = parseInt(process.env.PORT || "8080", 10);
+const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
+const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
+const MAX_DURATION_S = parseInt(process.env.MAX_DURATION_S || "120", 10);
+const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT || "1", 10);
+const JOB_TTL_MS = parseInt(process.env.JOB_TTL_MS || "3600000", 10); // 1 ghanta
+const FFMPEG = process.env.FFMPEG || "ffmpeg";
+const FFPROBE = process.env.FFPROBE || "ffprobe";
+const X264_PRESET = process.env.X264_PRESET || "veryfast";
+const EXPORT_KEY = process.env.EXPORT_KEY || "";
+
+fs.mkdirSync(JOBS_DIR, { recursive: true });
+
+const jobs = new Map(); // id -> job
+let rendering = 0;
+const queue = [];
+
+function log(...a) { console.log(new Date().toISOString(), ...a); }
+
+function jobDir(id) { return path.join(JOBS_DIR, id); }
+function jobPaths(id) {
+  const d = jobDir(id);
+  return {
+    dir: d, meta: path.join(d, "meta.json"),
+    video: path.join(d, "input.mp4"), ass: path.join(d, "captions.ass"),
+    out: path.join(d, "output.mp4"),
+  };
+}
+
+function newJob(meta) {
+  const id = crypto.randomBytes(8).toString("hex");
+  const p = jobPaths(id);
+  fs.mkdirSync(p.dir, { recursive: true });
+  const job = {
+    id, status: "awaiting_video", progress: 0, error: null,
+    createdAt: Date.now(), meta, duration: 0, renderMs: 0,
+    outputBytes: 0, downloadUrl: "/export/" + id + "/download",
+  };
+  fs.writeFileSync(p.meta, JSON.stringify({ meta, createdAt: job.createdAt }, null, 2));
+  jobs.set(id, job);
+  return job;
+}
+
+function loadJob(id) {
+  if (jobs.has(id)) return jobs.get(id);
+  return null;
+}
+
+function sendJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
+  res.end(body);
+}
+
+function readBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0, tooBig = false;
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > maxBytes) { tooBig = true; return; }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      if (tooBig) reject(new Error("body too large"));
+      else resolve(Buffer.concat(chunks));
+    });
+    req.on("error", reject);
+  });
+}
+
+function checkKey(req) {
+  if (!EXPORT_KEY) return true; // dev mode: koi key nahi
+  return req.headers["x-lafzo-key"] === EXPORT_KEY;
+}
+
+function ffprobe(file) {
+  return new Promise((resolve, reject) => {
+    execFile(FFPROBE, ["-v", "error", "-show_format", "-show_streams", "-of", "json", file],
+      { maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+        if (err) return reject(new Error("ffprobe failed: " + err.message));
+        try { resolve(JSON.parse(stdout)); }
+        catch (e) { reject(new Error("ffprobe parse failed")); }
+      });
+  });
+}
+
+function parseTimeToSec(t) {
+  const m = /(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(t || "");
+  if (!m) return 0;
+  return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+}
+
+function startRender(job) {
+  const p = jobPaths(job.id);
+  const meta = job.meta;
+  const settings = Object.assign({ aspect: "9:16", quality: "1080", green: false, loudnorm: false }, meta.settings || {});
+  job.status = "rendering";
+  job.progress = 0;
+  const t0 = Date.now();
+  log("render start", job.id, "aspect", settings.aspect, "quality", settings.quality, "green", !!settings.green);
+
+  (async () => {
+    try {
+      // 1. ASS banao
+      const built = buildAss(meta);
+      fs.writeFileSync(p.ass, built.ass);
+      const W = built.width, H = built.height;
+      log("ass built", job.id, "groups", built.groups, "events", built.events, W + "x" + H);
+
+      // 2. Input probe (green mode mein video nahi hota)
+      let duration = 0, hasAudio = false, inW = 0, inH = 0;
+      if (!settings.green) {
+        const probe = await ffprobe(p.video);
+        const vs = probe.streams.find((s) => s.codec_type === "video");
+        const as = probe.streams.find((s) => s.codec_type === "audio");
+        if (!vs) throw new Error("input mein video stream nahi");
+        duration = parseFloat(probe.format.duration || vs.duration || 0);
+        if (!duration || duration <= 0) throw new Error("duration nahi mili");
+        if (duration > MAX_DURATION_S) throw new Error("video " + Math.round(duration) + "s — limit " + MAX_DURATION_S + "s");
+        inW = vs.width; inH = vs.height;
+        hasAudio = !!as;
+      } else {
+        const words = meta.words || [];
+        duration = words.length ? Math.max(...words.map((w) => +w.end || 0)) + 0.5 : 10;
+        if (duration > MAX_DURATION_S) throw new Error("duration limit " + MAX_DURATION_S + "s");
+      }
+      job.duration = duration;
+
+      // 3. ffmpeg command
+      const vf = [];
+      if (!settings.green) {
+        vf.push("scale=" + W + ":" + H + ":force_original_aspect_ratio=increase");
+        vf.push("crop=" + W + ":" + H);
+      }
+      vf.push("ass=" + escapeFilterPath(p.ass));
+      vf.push("fps=30");
+      // libass full-range (yuvj420p) deta hai — phone-safe limited range
+      // yuv420p mein wapas lao (AGENTS.md: yuv444p/yuvj ne phone par rang kharab kiye)
+      vf.push("scale=in_range=pc:out_range=tv,format=yuv420p");
+      const args = ["-y"];
+      if (settings.green) {
+        const bg = (settings.bgColor || "#00b140").replace("#", "0x");
+        args.push("-f", "lavfi", "-i", "color=c=" + bg + ":s=" + W + "x" + H + ":r=30:d=" + duration.toFixed(2));
+      } else {
+        args.push("-i", p.video);
+      }
+      if (!hasAudio) {
+        // Green mode ya bina-awaz video: silent AAC track lazmi
+        // (CapCut bina-audio file reject kar deta hai — client jaisa)
+        args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
+      }
+      args.push("-filter_complex",
+        "[0:v]" + vf.join(",") + "[v]" + (hasAudio ? ";[0:a]" + (settings.loudnorm ? "loudnorm=I=-16:TP=-1.5:LRA=11," : "") + "aresample=48000[a]" : ";[1:a]aresample=48000[a]"),
+        "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-preset", X264_PRESET,
+        "-crf", "18", "-maxrate", "12M", "-bufsize", "24M", "-r", "30",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-t", String(duration),
+        "-movflags", "+faststart",
+        p.out);
+
+      await runFfmpeg(args, duration, (prog) => { job.progress = prog; });
+      job.renderMs = Date.now() - t0;
+
+      // 4. Output verify
+      const outProbe = await ffprobe(p.out);
+      const ovs = outProbe.streams.find((s) => s.codec_type === "video");
+      const oas = outProbe.streams.find((s) => s.codec_type === "audio");
+      const outDur = parseFloat(outProbe.format.duration || 0);
+      if (!ovs || ovs.width !== W || ovs.height !== H) throw new Error("output size ghalat: " + (ovs ? ovs.width + "x" + ovs.height : "no video"));
+      if (!oas) throw new Error("output mein audio nahi");
+      job.outputBytes = fs.statSync(p.out).size;
+      // input delete karo (disk bachao — Cloud Run ephemeral disk)
+      try { fs.unlinkSync(p.video); } catch (e) {}
+      job.status = "done";
+      job.progress = 1;
+      log("render done", job.id, "in", (job.renderMs / 1000).toFixed(1) + "s",
+        "out", (job.outputBytes / 1048576).toFixed(1) + "MB", "dur", outDur.toFixed(1) + "s",
+        "pix_fmt", ovs.pix_fmt, "fps", ovs.r_frame_rate);
+    } catch (e) {
+      job.status = "error";
+      job.error = String(e && e.message || e).slice(0, 300);
+      job.renderMs = Date.now() - t0;
+      log("render error", job.id, job.error);
+    } finally {
+      rendering--;
+      pumpQueue();
+    }
+  })();
+}
+
+function escapeFilterPath(p) {
+  // ass filter mein path: ' : \ escape karo
+  return "'" + p.replace(/'/g, "'\\''") + "'";
+}
+
+function runFfmpeg(args, duration, onProgress) {
+  return new Promise((resolve, reject) => {
+    const ff = spawn(FFMPEG, args);
+    let stderr = "";
+    const timeout = setTimeout(() => { try { ff.kill("SIGKILL"); } catch (e) {} reject(new Error("ffmpeg timeout")); }, Math.max(120000, duration * 10000 + 60000));
+    ff.stderr.on("data", (d) => {
+      const s = d.toString();
+      stderr += s;
+      if (stderr.length > 200000) stderr = stderr.slice(-50000);
+      const m = /time=(\d+:\d+:\d+(?:\.\d+)?)/.exec(s);
+      if (m && duration > 0) onProgress(Math.min(0.99, parseTimeToSec(m[1]) / duration));
+    });
+    ff.on("error", (e) => { clearTimeout(timeout); reject(new Error("ffmpeg start failed: " + e.message)); });
+    ff.on("close", (code) => {
+      clearTimeout(timeout);
+      if (code === 0) resolve();
+      else reject(new Error("ffmpeg exit " + code + ": " + stderr.slice(-400)));
+    });
+  });
+}
+
+function pumpQueue() {
+  while (rendering < MAX_CONCURRENT && queue.length) {
+    const job = queue.shift();
+    if (job.status !== "queued") continue;
+    rendering++;
+    startRender(job);
+  }
+}
+
+function sweepOldJobs() {
+  const now = Date.now();
+  for (const [id, job] of jobs) {
+    if (now - job.createdAt > JOB_TTL_MS && job.status !== "rendering") {
+      try { fs.rmSync(jobDir(id), { recursive: true, force: true }); } catch (e) {}
+      jobs.delete(id);
+    }
+  }
+}
+setInterval(sweepOldJobs, 5 * 60 * 1000).unref();
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://x");
+    const parts = url.pathname.split("/").filter(Boolean);
+
+    if (req.method === "GET" && url.pathname === "/health") {
+      return sendJson(res, 200, { ok: true, version: VERSION, jobs: jobs.size, rendering, queued: queue.length, maxConcurrent: MAX_CONCURRENT, keyRequired: !!EXPORT_KEY });
+    }
+    if (req.method === "GET" && url.pathname === "/") {
+      const body = "Lafzo Server Export " + VERSION + " — POST /export, GET /health\n";
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      return res.end(body);
+    }
+
+    if (req.method === "POST" && url.pathname === "/export") {
+      if (!checkKey(req)) return sendJson(res, 401, { error: "unauthorized (x-lafzo-key)" });
+      const raw = await readBody(req, 5 * 1024 * 1024);
+      let meta;
+      try { meta = JSON.parse(raw.toString("utf8")); }
+      catch (e) { return sendJson(res, 400, { error: "invalid JSON" }); }
+      if (!meta || !Array.isArray(meta.words) || !meta.words.length) {
+        return sendJson(res, 400, { error: "words[] chahiye (kam se kam 1 lafz)" });
+      }
+      if (meta.words.length > 5000) return sendJson(res, 400, { error: "zyada lafz (max 5000)" });
+      const job = newJob(meta);
+      log("job created", job.id, "words", meta.words.length, "layout", (meta.style || {}).layout || "phrase");
+      if (meta.settings && meta.settings.green) {
+        // Green export: video nahi chahiye — color background se render
+        job.status = "queued";
+        queue.push(job);
+        pumpQueue();
+        return sendJson(res, 200, { jobId: job.id, uploadUrl: null, status: job.status, note: "green — no video upload needed" });
+      }
+      return sendJson(res, 200, { jobId: job.id, uploadUrl: "/export/" + job.id + "/video", status: job.status });
+    }
+
+    if (req.method === "PUT" && parts[0] === "export" && parts[2] === "video") {
+      if (!checkKey(req)) return sendJson(res, 401, { error: "unauthorized (x-lafzo-key)" });
+      const id = parts[1];
+      const job = loadJob(id);
+      if (!job) return sendJson(res, 404, { error: "job nahi mila" });
+      if (job.status !== "awaiting_video") return sendJson(res, 409, { error: "video pehle se mil gayi (status " + job.status + ")" });
+      const maxBytes = MAX_UPLOAD_MB * 1024 * 1024;
+      const len = parseInt(req.headers["content-length"] || "0", 10);
+      if (len > maxBytes) return sendJson(res, 413, { error: "video bari hai (max " + MAX_UPLOAD_MB + "MB)" });
+      const p = jobPaths(id);
+      const ws = fs.createWriteStream(p.video);
+      let size = 0, tooBig = false;
+      req.on("data", (c) => { size += c.length; if (size > maxBytes) tooBig = true; });
+      req.pipe(ws);
+      ws.on("finish", () => {
+        if (tooBig) { try { fs.unlinkSync(p.video); } catch (e) {} job.status = "error"; job.error = "video bari hai"; return sendJson(res, 413, { error: "video bari hai (max " + MAX_UPLOAD_MB + "MB)" }); }
+        job.status = "queued";
+        queue.push(job);
+        log("video uploaded", id, (size / 1048576).toFixed(1) + "MB");
+        pumpQueue();
+        return sendJson(res, 200, { status: job.status, jobId: id });
+      });
+      ws.on("error", (e) => { job.status = "error"; job.error = "upload failed"; return sendJson(res, 500, { error: "upload failed" }); });
+      return;
+    }
+
+    if (req.method === "GET" && parts[0] === "export" && parts[1] && !parts[2]) {
+      const job = loadJob(parts[1]);
+      if (!job) return sendJson(res, 404, { error: "job nahi mila" });
+      return sendJson(res, 200, {
+        jobId: job.id, status: job.status, progress: job.progress,
+        error: job.error, duration: job.duration, renderMs: job.renderMs,
+        outputBytes: job.outputBytes, downloadUrl: job.status === "done" ? job.downloadUrl : null,
+      });
+    }
+
+    if (req.method === "GET" && parts[0] === "export" && parts[2] === "download") {
+      const job = loadJob(parts[1]);
+      if (!job) return sendJson(res, 404, { error: "job nahi mila" });
+      if (job.status !== "done") return sendJson(res, 409, { error: "abhi tayyar nahi (status " + job.status + ")" });
+      const p = jobPaths(job.id);
+      const st = fs.statSync(p.out);
+      res.writeHead(200, {
+        "Content-Type": "video/mp4",
+        "Content-Length": st.size,
+        "Content-Disposition": 'attachment; filename="lafzo-export-' + job.id + '.mp4"',
+      });
+      return fs.createReadStream(p.out).pipe(res);
+    }
+
+    return sendJson(res, 404, { error: "not found" });
+  } catch (e) {
+    log("request error", e && e.message);
+    if (!res.headersSent) return sendJson(res, 500, { error: "server error" });
+  }
+});
+
+server.listen(PORT, () => {
+  log("Lafzo Server Export " + VERSION + " listening on :" + PORT,
+    "| key:", EXPORT_KEY ? "required" : "not set (dev mode)",
+    "| maxUpload:", MAX_UPLOAD_MB + "MB", "| maxDuration:", MAX_DURATION_S + "s",
+    "| maxConcurrent:", MAX_CONCURRENT);
+});

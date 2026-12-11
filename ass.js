@@ -1,0 +1,496 @@
+// Lafzo Server Export — captions JSON -> ASS subtitles
+// Client (index.html drawCaptions) ka server-side mirror:
+//  - har lafz apni spoken timing par fade-in hota hai (phrase 0.16s,
+//    Quran chhota 0.30s / script 0.32s / keyword 0.38s)
+//  - keyword/accent lafz rang wala, baaki safed (template ke mutabiq)
+//  - layouts: phrase (default), stacked, twoline, duo, quran
+// KNOWN DIFFERENCES (Phase 1): pop/scale/slide/typewriter animations nahi,
+// gradient/glow/underline nahi, per-word fade hai (karaoke sweep nahi).
+"use strict";
+
+const { mapFont } = require("./fonts");
+
+const CONNECTORS = { jo: 1, keh: 1, ke: 1, aur: 1, albatta: 1, par: 1, mein: 1, hai: 1, hain: 1, to: 1, ka: 1, ki: 1, ne: 1, se: 1, bhi: 1, hi: 1, or: 1, phir: 1, jab: 1, tab: 1, agar: 1, magar: 1, lekin: 1, ek: 1, is: 1, us: 1, ye: 1, wo: 1, liye: 1, allah: 1 };
+const VERB_NEXT = { kar: 1, kare: 1, rakha: 1, rakho: 1, hai: 1, ho: 1, tha: 1, thi: 1, gaya: 1, gayi: 1, deta: 1, deti: 1, liya: 1, diya: 1, raha: 1, rahi: 1 };
+const VERB_ONLY = { kar: 1, kare: 1, rakha: 1, rakho: 1, kiya: 1, diya: 1, liya: 1, gaya: 1, gayi: 1 };
+const SCRIPT_FONTS = { "Great Vibes": 1, Allura: 1, "Pinyon Script": 1, "Alex Brush": 1, "Dancing Script": 1, Sacramento: 1, Parisienne: 1, Caveat: 1, Kalam: 1, "Shadows Into Light": 1, Pacifico: 1 };
+const CONDENSED_FONTS = { Anton: 1, "Bebas Neue": 1, Oswald: 1, "Barlow Condensed": 1, "Archivo Black": 1, "Archivo Narrow": 1 };
+
+function clean(w) { return (w.text || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); }
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+function hexToAss(hex, alpha01) {
+  // #RRGGBB -> ASS &HAABBGGRR& (alpha 00 = opaque)
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || "#ffffff");
+  const n = m ? parseInt(m[1], 16) : 0xffffff;
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const a = alpha01 == null ? 0 : Math.round((1 - alpha01) * 255);
+  const h = (x) => x.toString(16).toUpperCase().padStart(2, "0");
+  return "&H" + h(a) + h(b) + h(g) + h(r) + "&";
+}
+
+function assTime(sec) {
+  sec = Math.max(0, sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60;
+  const s = Math.floor(sec) % 60, cs = Math.floor((sec - Math.floor(sec)) * 100);
+  const p = (x) => String(x).padStart(2, "0");
+  return h + ":" + p(m) + ":" + p(s) + "." + p(cs);
+}
+
+function escAss(text) {
+  return String(text).replace(/\\/g, "\\\\").replace(/\{/g, "\\{").replace(/\}/g, "\\}");
+}
+
+function applyCase(text, style, forceCase) {
+  if (forceCase === "upper") return text.toUpperCase();
+  if (forceCase === "title") return text.split(/\s+/).map((p) => p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : p).join(" ");
+  if (style.upper) return text.toUpperCase();
+  if (style.low) return text.toLowerCase();
+  return text;
+}
+
+// Conservative text-width estimate (px). Thora zyada estimate karta hai
+// taaki lafz kabhi overlap na karein — spacing halki si zyada ho sakti hai,
+// overlap nahi. Visual test se verify kiya jata hai.
+function charFactor(font, ch) {
+  const isUpper = ch >= "A" && ch <= "Z";
+  const isDigit = ch >= "0" && ch <= "9";
+  if (SCRIPT_FONTS[font]) return isUpper ? 0.66 : 0.58;
+  if (CONDENSED_FONTS[font]) return isUpper ? 0.54 : 0.50;
+  if (isDigit) return 0.56;
+  return isUpper ? 0.66 : 0.52;
+}
+function estimateWidth(text, px, font) {
+  let w = 0;
+  for (const ch of String(text)) w += charFactor(font, ch) * px;
+  return w * 1.06;
+}
+
+// Ek line ko center mein lagao: har lafz ka center-x nikalo.
+function layoutLine(words, px, font, gap, W) {
+  const items = words.map((w) => ({ w, width: estimateWidth(w.text, px, font) }));
+  let total = items.reduce((a, it) => a + it.width, 0) + gap * Math.max(0, items.length - 1);
+  let x = W / 2 - total / 2;
+  return items.map((it) => {
+    const cx = x + it.width / 2;
+    x += it.width + gap;
+    return { word: it.w, cx, width: it.width };
+  });
+}
+
+function keyIndex(words) {
+  let best = words.length - 1, bestScore = -1;
+  words.forEach((w, i) => {
+    const len = clean(w).length;
+    const score = len + (w.imp ? 3 : 0) + (i === words.length - 1 ? 1 : 0);
+    if (score > bestScore) { bestScore = score; best = i; }
+  });
+  return best;
+}
+
+// Client groups() ka simplified mirror.
+function groupWords(words, style) {
+  const isQuran = style.layout === "quran";
+  const g = isQuran ? 18 : Math.max(1, style.wordsPerLine || style.g || 3);
+  const gapLimit = isQuran ? 0.85 : (style.clone ? 0.65 : 0.45);
+  const charLimit = isQuran ? 96 : (style.clone ? 64 : 36);
+  const STARTERS = { albatta: 1, aur: 1, lekin: 1, magar: 1, jab: 1, agar: 1, phir: 1, verily: 1, indeed: 1, but: 1, then: 1 };
+  const out = [];
+  let cur = [];
+  words.forEach((w, i) => {
+    if (isQuran && cur.length >= 8) {
+      const cw = clean(w);
+      if (STARTERS[cw] || w.end - cur[0].start > 5.6) {
+        out.push({ words: cur, start: cur[0].start, end: cur[cur.length - 1].end });
+        cur = [];
+      }
+    }
+    cur.push(w);
+    const next = words[i + 1];
+    const gap = next ? next.start - w.end : 0;
+    const chars = cur.map((x) => x.text).join(" ").length;
+    const punct = /[.!?…]$/.test(w.text) && (!isQuran || cur.length >= 7);
+    const lastQ = isQuran ? clean(w) : "";
+    const quranSplit = isQuran && (cur.length >= g || chars >= charLimit ||
+      (gap > gapLimit && cur.length >= 5) || punct ||
+      (cur.length >= 9 && /^(hai|hain|tha|thi|gaya|gayi)$/.test(lastQ) && gap > 0.1 && w.end - cur[0].start > 3.6));
+    if (!next || (isQuran ? quranSplit :
+      (cur.length >= g || gap > gapLimit || punct || (cur.length >= 2 && chars >= charLimit)))) {
+      out.push({ words: cur, start: cur[0].start, end: cur[cur.length - 1].end });
+      cur = [];
+    }
+  });
+  if (cur.length) out.push({ words: cur, start: cur[0].start, end: cur[cur.length - 1].end });
+  return out;
+}
+
+function activeWords(words, style) {
+  if (style.mode === "important") {
+    const imp = words.filter((w) => w.imp);
+    return imp.length ? imp : words;
+  }
+  return words;
+}
+
+// ---- event builder -------------------------------------------------------
+function makeEvent(W, o) {
+  // o: {start,end,word,px,font,italic,weight,color,x,yCenter,fadeMs,alpha,outline,shadow}
+  const tags = [];
+  tags.push("\\an8");
+  tags.push("\\pos(" + Math.round(o.x) + "," + Math.round(o.yCenter - o.px * 0.5) + ")");
+  if (o.fadeMs > 0) tags.push("\\fad(" + Math.round(o.fadeMs) + ",0)");
+  tags.push("\\fn" + mapFont(o.font));
+  tags.push("\\fs" + Math.round(o.px));
+  if (o.weight >= 700) tags.push("\\b1");
+  if (o.italic) tags.push("\\i1");
+  tags.push("\\1c" + hexToAss(o.color, o.alpha == null ? 1 : o.alpha));
+  const r1 = (x) => Math.round((x || 0) * 10) / 10;
+  tags.push("\\bord" + r1(o.outline));
+  if (o.outline) tags.push("\\3c" + hexToAss("#000000", o.outlineAlpha == null ? 0.72 : o.outlineAlpha));
+  tags.push("\\shad" + r1(o.shadow));
+  if (o.shadow) tags.push("\\4c" + hexToAss("#000000", 0.55));
+  return "Dialogue: 0," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + escAss(o.word);
+}
+
+// Outline/shadow client ke mutabiq: stroke toggle / contrast / quran.
+function strokeFor(style, px, font) {
+  const isScript = !!SCRIPT_FONTS[font];
+  if (style.contrast) {
+    return { bord: Math.max(1.2, px * (isScript ? 0.075 : 0.15)), alpha: 0.9, shad: Math.max(1, px * 0.07) };
+  }
+  if (style.layout === "quran") {
+    return { bord: 0, alpha: 0.72, shad: Math.max(1, px * 0.045) };
+  }
+  const wantStroke = style.stroke;
+  return {
+    bord: wantStroke ? Math.max(1.2, px * (isScript ? 0.035 : 0.07)) : 0,
+    alpha: 0.72,
+    shad: style.shadow === false ? 0 : Math.max(1, px * 0.04),
+  };
+}
+
+// ---- layouts -------------------------------------------------------------
+function buildPhraseEvents(W, H, grp, grpEnd, style, base) {
+  const evs = [];
+  const px0 = base;
+  const font = style.font;
+  const gap = px0 * 0.4;
+  // shrink: line 92% se zyada chaudi na ho
+  let px = px0;
+  let line = layoutLine(grp.words.map((w) => ({ text: applyCase(w.text, style, null) })), px, font, gap, W);
+  let total = line.reduce((a, it) => a + it.width, 0) + gap * Math.max(0, line.length - 1);
+  while (px > 20 && total > W * 0.92) {
+    px -= 3;
+    line = layoutLine(grp.words.map((w) => ({ text: applyCase(w.text, style, null) })), px, font, gap, W);
+    total = line.reduce((a, it) => a + it.width, 0) + gap * Math.max(0, line.length - 1);
+  }
+  const cy = H * style.posY;
+  const isDuo = style.layout === "duo";
+  const ki = isDuo ? (style.dm === "first" ? 0 : keyIndex(grp.words)) : -1;
+  grp.words.forEach((w, i) => {
+    const isKey = i === ki;
+    const wFont = isKey ? style.font2 : font;
+    let wPx = isKey ? px * (SCRIPT_FONTS[wFont] ? 1.55 : 1.3) : px;
+    const st = strokeFor(style, wPx, wFont);
+    evs.push(makeEvent(W, {
+      start: w.start, end: grpEnd,
+      word: applyCase(w.text, style, null),
+      px: wPx, font: wFont, italic: isKey ? (SCRIPT_FONTS[wFont] || false) : style.italic,
+      weight: isKey ? null : style.weight,
+      color: isKey ? style.accent : style.color,
+      x: line[i].cx, yCenter: cy, fadeMs: 160,
+      outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
+    }));
+  });
+  return evs;
+}
+
+function buildStackedEvents(W, H, grp, grpEnd, style, base) {
+  const evs = [];
+  const ki = keyIndex(grp.words);
+  const pre = grp.words.slice(0, ki), key = grp.words[ki], post = grp.words.slice(ki + 1);
+  const smallFont = style.dm === "small" ? style.font2 : style.font;
+  const keyFont = style.dm === "hook" ? style.font2 : style.font;
+  let keyPx = base * (style.sig ? 1.42 : 1.5);
+  let smallPx = base * (style.sig ? 0.52 : 0.5);
+  const cy = H * style.posY;
+  const gapK = keyPx * 0.4, gapS = smallPx * 0.4;
+  // shrink key
+  let keyLine = layoutLine([{ text: applyCase(key.text, style, style.sig ? "upper" : null) }], keyPx, keyFont, 0, W);
+  while (keyPx > 20 && keyLine[0].width > W * 0.92) {
+    keyPx -= 3;
+    keyLine = layoutLine([{ text: applyCase(key.text, style, style.sig ? "upper" : null) }], keyPx, keyFont, 0, W);
+  }
+  function smallLine(list) {
+    let px = smallPx;
+    let ln = layoutLine(list.map((w) => ({ text: applyCase(w.text, style, style.sig ? "title" : null) })), px, smallFont, gapS, W);
+    let tot = ln.reduce((a, it) => a + it.width, 0) + gapS * Math.max(0, ln.length - 1);
+    while (px > 14 && tot > W * 0.92) {
+      px -= 2;
+      ln = layoutLine(list.map((w) => ({ text: applyCase(w.text, style, style.sig ? "title" : null) })), px, smallFont, gapS, W);
+      tot = ln.reduce((a, it) => a + it.width, 0) + gapS * Math.max(0, ln.length - 1);
+    }
+    return { line: ln, px };
+  }
+  const preL = pre.length ? smallLine(pre) : null;
+  const postL = post.length ? smallLine(post) : null;
+  const preH = pre.length ? (preL.px * 1.34) : 0;
+  const postH = post.length ? (postL.px * 1.34) : 0;
+  const keyH = keyPx * 1.14;
+  const totalH = preH + keyH + postH;
+  let y = cy - totalH / 2;
+  function emit(list, ln, px, font, color, isKeyLine) {
+    list.forEach((w, i) => {
+      const st = strokeFor(style, px, font);
+      evs.push(makeEvent(W, {
+        start: w.start, end: grpEnd,
+        word: applyCase(w.text, style, isKeyLine ? (style.sig ? "upper" : null) : (style.sig ? "title" : null)),
+        px, font, italic: false, weight: isKeyLine ? null : 600,
+        color, x: ln[i].cx,
+        yCenter: y + (isKeyLine ? keyH / 2 : (list === pre ? preH / 2 : postH / 2)),
+        fadeMs: 160,
+        outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
+      }));
+    });
+  }
+  if (pre.length) { emit(pre, preL.line, preL.px, smallFont, style.color, false); y += preH; }
+  emit([key], keyLine, keyPx, keyFont, style.accent, true);
+  y += keyH;
+  if (post.length) emit(post, postL.line, postL.px, smallFont, style.color, false);
+  return evs;
+}
+
+function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
+  const evs = [];
+  const split = grp.words.length === 1 ? 1 : Math.ceil(grp.words.length / 2);
+  let l1 = grp.words.slice(0, split), l2 = grp.words.slice(split);
+  if (!l2.length) { l2 = l1; l1 = []; }
+  let px = base;
+  const f2 = style.dm === "line2" ? style.font2 : style.font;
+  const cy = H * style.posY;
+  function build(pxv) {
+    const a = l1.length ? layoutLine(l1.map((w) => ({ text: applyCase(w.text, style, null) })), pxv * (style.l1s || 0.75), style.font, pxv * (style.l1s || 0.75) * 0.4, W) : [];
+    const b = layoutLine(l2.map((w) => ({ text: applyCase(w.text, style, null) })), pxv * (style.l2s || 1.05), f2, pxv * (style.l2s || 1.05) * 0.4, W);
+    const wA = a.reduce((s, it) => s + it.width, 0);
+    const wB = b.reduce((s, it) => s + it.width, 0);
+    return { a, b, wA, wB };
+  }
+  let built = build(px);
+  while (px > 20 && (built.wA > W * 0.92 || built.wB > W * 0.92)) { px -= 3; built = build(px); }
+  const h1 = l1.length ? px * (style.l1s || 0.75) * 1.24 : 0;
+  const h2 = px * (style.l2s || 1.05) * 1.24;
+  const y2 = cy - (h1 + h2) / 2;
+  function emit(list, ln, pxv, font, color, yCenter) {
+    list.forEach((w, i) => {
+      const st = strokeFor(style, pxv, font);
+      evs.push(makeEvent(W, {
+        start: w.start, end: grpEnd, word: applyCase(w.text, style, null),
+        px: pxv, font, italic: style.italic, weight: style.weight, color,
+        x: ln[i].cx, yCenter, fadeMs: 160,
+        outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
+      }));
+    });
+  }
+  if (l1.length) emit(l1, built.a, px * (style.l1s || 0.75), style.font, style.color, y2 + h1 / 2);
+  emit(l2, built.b, px * (style.l2s || 1.05), f2, style.accent, y2 + h1 + h2 / 2);
+  return evs;
+}
+
+function buildQuranEvents(W, H, grp, grpEnd, style, gi) {
+  const evs = [];
+  const words = grp.words;
+  const qScale = style.sizeMul * (style.aspect === "16:9" ? 0.74 : 1);
+  const topPx = W * (style.qt || 0.045) * qScale;
+  const postPx0 = W * (style.qb || 0.036) * qScale;
+  let scriptPx = W * (style.qs || 0.175) * qScale;
+  const gapTop = W * 0.024 * qScale;
+  const paletteQ = style.qcyc || ["#FB3238", "#FF8604", "#F5A9C6"];
+  const accentQ = style.quranCycle === false ? style.accent : paletteQ[gi % paletteQ.length];
+  // keyword: client scoring ka mirror
+  let kiQ = -1, bestQ = -1e9;
+  words.forEach((w, i) => {
+    const c = clean(w), len = c.length;
+    if (len < 4 || CONNECTORS[c] || VERB_ONLY[c]) return;
+    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - 5) * 0.22;
+    if (words[i + 1] && VERB_NEXT[clean(words[i + 1])]) score += 2;
+    if (score > bestQ) { bestQ = score; kiQ = i; }
+  });
+  if (kiQ < 0) kiQ = words.length - 1;
+  let scriptWord = null;
+  const scriptFirst = { jo: 1, keh: 1, albatta: 1 };
+  words.forEach((w, i) => { if (!scriptWord && i !== kiQ && scriptFirst[clean(w)]) scriptWord = w; });
+  if (!scriptWord) words.forEach((w, i) => {
+    const c = clean(w);
+    if (!scriptWord && i !== kiQ && CONNECTORS[c] && c !== "allah" && c !== "hai" && c !== "tha" && c !== "thi") scriptWord = w;
+  });
+  const restQ = words.filter((w, i) => i !== kiQ);
+  const preCount = restQ.length >= 7 ? 4 : Math.max(1, Math.ceil(restQ.length / 2));
+  let preWords = restQ.slice(0, preCount), postWords = restQ.slice(preCount);
+  if (scriptWord && preWords.indexOf(scriptWord) < 0 && preWords.length) {
+    const displaced = preWords[preWords.length - 1];
+    preWords = preWords.slice(0, preWords.length - 1);
+    preWords.splice(Math.min(1, preWords.length), 0, scriptWord);
+    postWords.unshift(displaced);
+  }
+  const smallFont = style.font3 || "Archivo";
+  const smallWeight = style.weight3 || 800;
+  // keyword size: width -> qkw, cap qk
+  let keyPx = W * 0.2 * qScale;
+  const keyText = applyCase(words[kiQ].text, style, "upper");
+  let keyW = estimateWidth(keyText, keyPx, style.font) * (style.qkx || 1);
+  if (keyW > 0) keyPx = clamp(keyPx * (W * (style.qkw || 0.85) / keyW), W * 0.10 * qScale, W * (style.qk || 0.262) * qScale);
+  keyW = estimateWidth(keyText, keyPx, style.font) * (style.qkx || 1);
+  while (keyPx > 24 && keyW > W * 0.92) {
+    keyPx -= 4;
+    keyW = estimateWidth(keyText, keyPx, style.font) * (style.qkx || 1);
+  }
+  // top line shrink (script size)
+  let preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
+  while (preWords.length > 1 && scriptPx > topPx * 1.6 && preW > W * 0.94) {
+    scriptPx -= 4;
+    preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
+  }
+  // post lines: wrap
+  let postPx = postPx0;
+  function buildPost(pxv) {
+    const lines = [[]];
+    const gapQ = pxv * 0.38;
+    postWords.forEach((w) => {
+      const it = { text: applyCase(w.text, style, "upper") };
+      const cur = lines[lines.length - 1];
+      const curW = cur.reduce((s, x) => s + estimateWidth(x.text, pxv, smallFont), 0) + gapQ * Math.max(0, cur.length);
+      if (cur.length && curW + estimateWidth(it.text, pxv, smallFont) + gapQ > W * 0.94) lines.push([it]);
+      else cur.push(it);
+    });
+    return { lines: postWords.length ? lines : [], gap: gapQ };
+  }
+  let bpQ = buildPost(postPx);
+  while (bpQ.lines.length > 1 && postPx > 30) { postPx -= 2; bpQ = buildPost(postPx); }
+  while (bpQ.lines.length > 2 && postPx > 16) { postPx -= 2; bpQ = buildPost(postPx); }
+  // positions
+  const cyQ = clamp(style.posY, 0.44, 0.485) * H;
+  const keyCap = keyPx * (style.qcap || 0.72);
+  const topCenterY = cyQ - keyCap / 2 - W * 0.058 * qScale - topPx * 0.36;
+  const postFirstCenterY = cyQ + keyCap / 2 + W * 0.052 * qScale;
+  // top line events (per word, apni size/font)
+  if (preWords.length) {
+    // top line layout: har lafz ki apni width (script bara, baaki chhote)
+    const items = preWords.map((w) => {
+      const isScript = w === scriptWord;
+      return {
+        w,
+        px: isScript ? scriptPx : topPx,
+        font: isScript ? (style.font2 || "Great Vibes") : smallFont,
+        text: isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"),
+        width: estimateWidth(isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"), isScript ? scriptPx : topPx, isScript ? (style.font2 || "Great Vibes") : smallFont),
+      };
+    });
+    let total = items.reduce((a, it) => a + it.width, 0) + gapTop * Math.max(0, items.length - 1);
+    let x = W / 2 - total / 2;
+    items.forEach((it) => {
+      const cx = x + it.width / 2;
+      x += it.width + gapTop;
+      const isScript = it.w === scriptWord;
+      const st = strokeFor(style, it.px, it.font);
+      evs.push(makeEvent(W, {
+        start: it.w.start, end: grpEnd,
+        word: it.text, px: it.px, font: it.font, italic: false,
+        weight: isScript ? (style.sw || null) : smallWeight,
+        color: isScript ? accentQ : (style.color || "#ffffff"),
+        x: cx, yCenter: topCenterY - (isScript ? scriptPx * 0.13 : 0),
+        fadeMs: isScript ? 320 : 300,
+        outline: 0, shadow: st.shad,
+      }));
+    });
+  }
+  // keyword event
+  evs.push(makeEvent(W, {
+    start: words[kiQ].start, end: grpEnd,
+    word: keyText, px: keyPx, font: style.font, italic: false,
+    weight: style.weight, color: style.color || "#ffffff",
+    x: W / 2, yCenter: cyQ, fadeMs: 380, alpha: 0.92,
+    outline: 0, shadow: Math.max(1, keyPx * 0.045),
+  }));
+  // post lines events
+  bpQ.lines.forEach((lineQ, li) => {
+    const ln = layoutLine(lineQ, postPx, smallFont, bpQ.gap, W);
+    const yCenter = postFirstCenterY + li * postPx * 1.36;
+    lineQ.forEach((it, i) => {
+      // postWords mein tartib se word object (lines wrap hone par bhi sahi)
+      const wObj = postWords[bpQ.lines.slice(0, li).reduce((a, l) => a + l.length, 0) + i];
+      const st = strokeFor(style, postPx, smallFont);
+      evs.push(makeEvent(W, {
+        start: wObj.start, end: grpEnd,
+        word: it.text, px: postPx, font: smallFont, italic: false,
+        weight: smallWeight, color: style.color || "#ffffff",
+        x: ln[i].cx, yCenter, fadeMs: 300,
+        outline: 0, shadow: st.shad,
+      }));
+    });
+  });
+  return evs;
+}
+
+// ---- main ----------------------------------------------------------------
+function buildAss(meta) {
+  const style = Object.assign({
+    layout: "phrase", font: "Anton", font2: "Poppins", font3: "Archivo",
+    weight: 900, weight3: 800, size: 1, sizeMul: 1,
+    color: "#ffffff", accent: "#ff1f2c", posY: 0.78,
+    upper: false, low: false, italic: false,
+    stroke: true, shadow: true, contrast: false,
+    wordsPerLine: 5, mode: "full", quranCycle: true,
+  }, meta.style || {});
+  const settings = Object.assign({ aspect: "9:16", quality: "1080" }, meta.settings || {});
+  let W, H;
+  if (settings.aspect === "16:9") { W = settings.quality === "720" ? 1280 : 1920; H = settings.quality === "720" ? 720 : 1080; }
+  else if (settings.aspect === "1:1") { W = settings.quality === "720" ? 720 : 1080; H = W; }
+  else { W = settings.quality === "720" ? 720 : 1080; H = settings.quality === "720" ? 1280 : 1920; }
+  style.aspect = settings.aspect;
+  const words = (meta.words || []).filter((w) => w && w.text).map((w) => ({
+    text: String(w.text), start: +w.start || 0, end: (+w.end || 0) > (+w.start || 0) ? +w.end : (+w.start || 0) + 0.3, imp: !!w.imp,
+  }));
+  const active = activeWords(words, style);
+  const groups = (meta.groups && meta.groups.length)
+    ? meta.groups.map((g) => ({ words: g.words, start: g.start, end: g.end }))
+    : groupWords(active, style);
+  const base = W * 0.082 * (style.size || 1) * style.sizeMul * (style.mode === "important" ? 1.18 : 1) * (settings.aspect === "16:9" ? 0.74 : 1);
+  const events = [];
+  groups.forEach((grp, gi) => {
+    if (!grp.words || !grp.words.length) return;
+    const next = groups[gi + 1];
+    const hold = style.layout === "quran" ? 30 : 0.35;
+    const grpEnd = next ? Math.max(next.start, grp.end + 0.05) : grp.end + hold;
+    let evs = [];
+    if (style.layout === "stacked") evs = buildStackedEvents(W, H, grp, grpEnd, style, base);
+    else if (style.layout === "twoline") evs = buildTwolineEvents(W, H, grp, grpEnd, style, base);
+    else if (style.layout === "quran") evs = buildQuranEvents(W, H, grp, grpEnd, style, gi);
+    else evs = buildPhraseEvents(W, H, grp, grpEnd, style, base); // phrase + duo
+    events.push(...evs);
+  });
+  events.sort((a, b) => {
+    const ta = a.match(/Dialogue: 0,(\d+:\d\d:\d\d\.\d\d)/);
+    const tb = b.match(/Dialogue: 0,(\d+:\d\d:\d\d\.\d\d)/);
+    return (ta ? ta[1] : "").localeCompare(tb ? tb[1] : "");
+  });
+  const head = [
+    "[Script Info]",
+    "Title: Lafzo Server Export",
+    "ScriptType: v4.00+",
+    "PlayResX: " + W,
+    "PlayResY: " + H,
+    "WrapStyle: 0",
+    "ScaledBorderAndShadow: yes",
+    "YCbCr Matrix: TV.709",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    "Style: Lafzo," + mapFont(style.font) + "," + Math.round(base) + ",&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,8,0,0,0,1",
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+  ];
+  return { ass: head.join("\n") + "\n" + events.join("\n") + "\n", width: W, height: H, groups: groups.length, events: events.length };
+}
+
+module.exports = { buildAss, groupWords, keyIndex, hexToAss, assTime };

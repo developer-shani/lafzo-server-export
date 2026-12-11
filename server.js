@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.1.0-railway";
+const VERSION = "1.1.1-railway"; // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -71,9 +71,20 @@ function loadJob(id) {
   return null;
 }
 
+// CORS: browser (lafzo.vercel.app) se cross-origin calls — BUG 22 root cause.
+// POST/PUT JSON + x-lafzo-key header = preflight (OPTIONS) lazmi; uska jawab
+// aur har response par Access-Control-Allow-Origin hona chahiye, warna
+// browser request rok deta hai (curl ko CORS nahi lagta — is liye curl test
+// pass hote thay, app nahi). Key header hai, cookies nahi — "*" theek hai.
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Content-Type, x-lafzo-key",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+};
+
 function sendJson(res, code, obj) {
   const body = JSON.stringify(obj);
-  res.writeHead(code, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
+  res.writeHead(code, Object.assign({ "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }, CORS_HEADERS));
   res.end(body);
 }
 
@@ -266,12 +277,18 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const parts = url.pathname.split("/").filter(Boolean);
 
+    // CORS preflight: browser POST/PUT se pehle OPTIONS bhejta hai
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, CORS_HEADERS);
+      return res.end();
+    }
+
     if (req.method === "GET" && url.pathname === "/health") {
       return sendJson(res, 200, { ok: true, version: VERSION, jobs: jobs.size, rendering, queued: queue.length, maxConcurrent: MAX_CONCURRENT, keyRequired: !!EXPORT_KEY });
     }
     if (req.method === "GET" && url.pathname === "/") {
       const body = "Lafzo Server Export " + VERSION + " — POST /export, GET /health\n";
-      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.writeHead(200, Object.assign({ "Content-Type": "text/plain" }, CORS_HEADERS));
       return res.end(body);
     }
 
@@ -339,11 +356,11 @@ const server = http.createServer(async (req, res) => {
       if (job.status !== "done") return sendJson(res, 409, { error: "abhi tayyar nahi (status " + job.status + ")" });
       const p = jobPaths(job.id);
       const st = fs.statSync(p.out);
-      res.writeHead(200, {
+      res.writeHead(200, Object.assign({
         "Content-Type": "video/mp4",
         "Content-Length": st.size,
         "Content-Disposition": 'attachment; filename="lafzo-export-' + job.id + '.mp4"',
-      });
+      }, CORS_HEADERS));
       return fs.createReadStream(p.out).pipe(res);
     }
 

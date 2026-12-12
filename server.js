@@ -34,6 +34,7 @@ const FFPROBE = process.env.FFPROBE || "ffprobe";
 const X264_PRESET = process.env.X264_PRESET || "veryfast";
 const EXPORT_KEY = process.env.EXPORT_KEY || "";
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || "";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
 const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || "";
 const transcribeHits = new Map(); // uid -> [timestamps] rate limit
@@ -299,6 +300,34 @@ const server = http.createServer(async (req, res) => {
     // v99: Fast model proxy — key server par chhupi hai, har logged-in
     // user hamari key se transcribe kar sakta hai. Token Firebase se
     // verify hota hai, per-user rate limit hai, file max 30MB.
+    // v185: Gemini proxy — key server par, sab logged-in users ke liye active
+    if (req.method === "POST" && url.pathname === "/gemini") {
+      if (!GEMINI_API_KEY) return sendJson(res, 503, { error: "AI server par set nahi hai" });
+      const auth = String(req.headers.authorization || "");
+      const idToken = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+      if (!idToken || !FIREBASE_WEB_API_KEY) return sendJson(res, 401, { error: "login zaroori hai" });
+      let uid = "";
+      try {
+        const vr = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + FIREBASE_WEB_API_KEY, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken }),
+        });
+        const vj = await vr.json();
+        uid = (vj.users && vj.users[0] && vj.users[0].localId) || "";
+      } catch (e) {}
+      if (!uid) return sendJson(res, 401, { error: "login verify nahi hua" });
+      const body = await readBody(req, 512 * 1024);
+      let payload = {};
+      try { payload = JSON.parse(body.toString("utf8")); } catch (e) {}
+      const model = ["gemini-2.5-flash-lite","gemini-2.5-flash"].includes(payload.model) ? payload.model : "gemini-2.5-flash-lite";
+      const up = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(GEMINI_API_KEY), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload.body || {}),
+      });
+      const text = await up.text();
+      res.writeHead(up.status, Object.assign({ "Content-Type": "application/json" }, CORS_HEADERS));
+      return res.end(text);
+    }
     if (req.method === "POST" && url.pathname === "/transcribe") {
       if (!GROQ_API_KEY && !ELEVENLABS_API_KEY) return sendJson(res, 503, { error: "Fast model server par set nahi hai" });
       const auth = String(req.headers.authorization || "");

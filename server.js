@@ -34,6 +34,7 @@ const FFPROBE = process.env.FFPROBE || "ffprobe";
 const X264_PRESET = process.env.X264_PRESET || "veryfast";
 const EXPORT_KEY = process.env.EXPORT_KEY || "";
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || "";
+const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
 const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || "";
 const transcribeHits = new Map(); // uid -> [timestamps] rate limit
 
@@ -299,7 +300,7 @@ const server = http.createServer(async (req, res) => {
     // user hamari key se transcribe kar sakta hai. Token Firebase se
     // verify hota hai, per-user rate limit hai, file max 30MB.
     if (req.method === "POST" && url.pathname === "/transcribe") {
-      if (!ELEVENLABS_API_KEY) return sendJson(res, 503, { error: "Fast model server par set nahi hai" });
+      if (!GROQ_API_KEY && !ELEVENLABS_API_KEY) return sendJson(res, 503, { error: "Fast model server par set nahi hai" });
       const auth = String(req.headers.authorization || "");
       const idToken = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       if (!idToken || !FIREBASE_WEB_API_KEY) return sendJson(res, 401, { error: "login zaroori hai" });
@@ -318,6 +319,54 @@ const server = http.createServer(async (req, res) => {
       if (hits.length >= 20) return sendJson(res, 429, { error: "bohat zyada try ho gayi, ek ghante baad try karo" });
       hits.push(now); transcribeHits.set(uid, hits);
       const body = await readBody(req, 30 * 1024 * 1024);
+      // v100: pehle Groq Whisper (free tier roz 8 ghante/model, word
+      // timing ke saath, Urdu accuracy achi) — ElevenLabs sirf backup.
+      if (GROQ_API_KEY) {
+        try {
+          const ct = String(req.headers["content-type"] || "");
+          const boundary = (ct.match(/boundary=(.+)$/) || [])[1];
+          let fileBuf = null, fileName = "audio.wav", lang = "";
+          if (boundary) {
+            const parts = body.toString("latin1").split("--" + boundary);
+            for (const part of parts) {
+              const headEnd = part.indexOf("\r\n\r\n");
+              if (headEnd < 0) continue;
+              const head = part.slice(0, headEnd);
+              let data = part.slice(headEnd + 4);
+              if (data.endsWith("\r\n")) data = data.slice(0, -2);
+              if (/name="file"/.test(head)) {
+                fileBuf = Buffer.from(data, "latin1");
+                fileName = (head.match(/filename="([^"]+)"/) || [])[1] || fileName;
+              } else if (/name="language_code"/.test(head)) lang = data.trim();
+            }
+          }
+          if (fileBuf) {
+            const fd = new FormData();
+            fd.append("file", new Blob([fileBuf]), fileName);
+            fd.append("model", "whisper-large-v3");
+            fd.append("response_format", "verbose_json");
+            fd.append("timestamp_granularities[]", "word");
+            fd.append("temperature", "0");
+            const gl = { urd: "ur", hin: "hi", eng: "en" }[lang];
+            if (gl) fd.append("language", gl);
+            if (gl === "ur" || gl === "hi") fd.append("prompt", "Urdu Roman mix, English words bhi aa sakte hain. Maa baap, Gulshaan, Lafzo.");
+            const gr = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+              method: "POST", headers: { Authorization: "Bearer " + GROQ_API_KEY }, body: fd,
+            });
+            const gj = await gr.json().catch(() => null);
+            if (gr.ok && gj && Array.isArray(gj.words)) {
+              log("transcribe groq", uid, gj.words.length, "words");
+              return sendJson(res, 200, {
+                language_code: gj.language || lang || "",
+                words: gj.words.map((w) => ({ text: w.word, start: w.start, end: w.end, type: "word" })),
+              });
+            }
+            log("groq fail", gr.status, JSON.stringify(gj).slice(0, 200));
+            if (!ELEVENLABS_API_KEY) return sendJson(res, gr.status || 502, { error: "Fast model abhi nahi chala, thori der baad try karo" });
+          }
+        } catch (e) { log("groq error", e && e.message); }
+      }
+      if (!ELEVENLABS_API_KEY) return sendJson(res, 503, { error: "Fast model server par set nahi hai" });
       const up = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
         method: "POST",
         headers: { "xi-api-key": ELEVENLABS_API_KEY, "Content-Type": req.headers["content-type"] || "multipart/form-data" },

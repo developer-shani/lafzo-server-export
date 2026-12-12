@@ -302,7 +302,7 @@ const server = http.createServer(async (req, res) => {
     // verify hota hai, per-user rate limit hai, file max 30MB.
     // v185: Gemini proxy — key server par, sab logged-in users ke liye active
     if (req.method === "POST" && url.pathname === "/gemini") {
-      if (!GEMINI_API_KEY) return sendJson(res, 503, { error: "AI server par set nahi hai" });
+
       const auth = String(req.headers.authorization || "");
       const idToken = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       if (!idToken || !FIREBASE_WEB_API_KEY) return sendJson(res, 401, { error: "login zaroori hai" });
@@ -320,13 +320,38 @@ const server = http.createServer(async (req, res) => {
       let payload = {};
       try { payload = JSON.parse(body.toString("utf8")); } catch (e) {}
       const model = ["gemini-2.5-flash-lite","gemini-2.5-flash"].includes(payload.model) ? payload.model : "gemini-2.5-flash-lite";
-      const up = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(GEMINI_API_KEY), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload.body || {}),
+      if (GEMINI_API_KEY) {
+        try {
+          const up = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(GEMINI_API_KEY), {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload.body || {}),
+          });
+          const text = await up.text();
+          if (up.ok) {
+            res.writeHead(200, Object.assign({ "Content-Type": "application/json" }, CORS_HEADERS));
+            return res.end(text);
+          }
+        } catch (e) {}
+      }
+      /* free Gemini key na chale to Groq free chat fallback */
+      if (!GROQ_API_KEY) return sendJson(res, 503, { error: "AI server par set nahi hai" });
+      const b = payload.body || {};
+      const msgs = [];
+      const sys = b.systemInstruction && b.systemInstruction.parts && b.systemInstruction.parts.map(x=>x.text||"").join(" ");
+      if (sys) msgs.push({ role: "system", content: sys });
+      (b.contents || []).forEach(c => msgs.push({
+        role: c.role === "model" ? "assistant" : "user",
+        content: (c.parts || []).map(x=>x.text||"").join(" "),
+      }));
+      const gr = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
+        body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: msgs, temperature: 0.7 }),
       });
-      const text = await up.text();
-      res.writeHead(up.status, Object.assign({ "Content-Type": "application/json" }, CORS_HEADERS));
-      return res.end(text);
+      const gj = await gr.json();
+      const txt = gj.choices && gj.choices[0] && gj.choices[0].message && gj.choices[0].message.content || "";
+      if (!gr.ok || !txt) return sendJson(res, 502, { error: "AI jawab nahi aaya" });
+      return sendJson(res, 200, { candidates: [{ content: { parts: [{ text: txt }] } }] });
     }
     if (req.method === "POST" && url.pathname === "/transcribe") {
       if (!GROQ_API_KEY && !ELEVENLABS_API_KEY) return sendJson(res, 503, { error: "Fast model server par set nahi hai" });

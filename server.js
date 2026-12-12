@@ -357,7 +357,7 @@ const server = http.createServer(async (req, res) => {
             headers: { "Content-Type": "application/json", Authorization: "Bearer " + pr.key },
             body: JSON.stringify({ model: gm, messages: msgs, temperature: 0.7, max_tokens: 1024 }),
           });
-          gj = await gr.json();
+          gj = await gr.json().catch(()=>({error:{message:"server error "+gr.status}}));
           if (gr.ok) break;
         }
         if (gr && gr.ok) break;

@@ -343,12 +343,16 @@ const server = http.createServer(async (req, res) => {
         role: c.role === "model" ? "assistant" : "user",
         content: (c.parts || []).map(x=>x.text||"").join(" "),
       }));
-      const gr = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
-        body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: msgs, temperature: 0.7 }),
-      });
-      const gj = await gr.json();
+      let gr=null,gj={};
+      for (const gm of ["llama-3.1-8b-instant","openai/gpt-oss-20b","qwen/qwen3-32b","meta-llama/llama-4-scout-17b-16e-instruct"]) {
+        gr = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
+          body: JSON.stringify({ model: gm, messages: msgs, temperature: 0.7 }),
+        });
+        gj = await gr.json();
+        if (gr.ok) break;
+      }
       const txt = gj.choices && gj.choices[0] && gj.choices[0].message && gj.choices[0].message.content || "";
       if (!gr.ok || !txt) return sendJson(res, 502, { error: "AI jawab nahi aaya", detail: (gj.error&&gj.error.message)||gr.status });
       return sendJson(res, 200, { candidates: [{ content: { parts: [{ text: txt }] } }] });

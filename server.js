@@ -33,6 +33,9 @@ const FFMPEG = process.env.FFMPEG || "ffmpeg";
 const FFPROBE = process.env.FFPROBE || "ffprobe";
 const X264_PRESET = process.env.X264_PRESET || "veryfast";
 const EXPORT_KEY = process.env.EXPORT_KEY || "";
+const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || "";
+const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || "";
+const transcribeHits = new Map(); // uid -> [timestamps] rate limit
 
 fs.mkdirSync(JOBS_DIR, { recursive: true });
 
@@ -78,7 +81,7 @@ function loadJob(id) {
 // pass hote thay, app nahi). Key header hai, cookies nahi — "*" theek hai.
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Content-Type, x-lafzo-key",
+  "Access-Control-Allow-Headers": "Content-Type, x-lafzo-key, Authorization",
   "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
 };
 
@@ -290,6 +293,40 @@ const server = http.createServer(async (req, res) => {
       const body = "Lafzo Server Export " + VERSION + " — POST /export, GET /health\n";
       res.writeHead(200, Object.assign({ "Content-Type": "text/plain" }, CORS_HEADERS));
       return res.end(body);
+    }
+
+    // v99: Fast model proxy — key server par chhupi hai, har logged-in
+    // user hamari key se transcribe kar sakta hai. Token Firebase se
+    // verify hota hai, per-user rate limit hai, file max 30MB.
+    if (req.method === "POST" && url.pathname === "/transcribe") {
+      if (!ELEVENLABS_API_KEY) return sendJson(res, 503, { error: "Fast model server par set nahi hai" });
+      const auth = String(req.headers.authorization || "");
+      const idToken = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+      if (!idToken || !FIREBASE_WEB_API_KEY) return sendJson(res, 401, { error: "login zaroori hai" });
+      let uid = "";
+      try {
+        const vr = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + FIREBASE_WEB_API_KEY, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken }),
+        });
+        const vj = await vr.json();
+        uid = (vj.users && vj.users[0] && vj.users[0].localId) || "";
+      } catch (e) {}
+      if (!uid) return sendJson(res, 401, { error: "login verify nahi hua" });
+      const now = Date.now();
+      const hits = (transcribeHits.get(uid) || []).filter((t) => now - t < 3600000);
+      if (hits.length >= 20) return sendJson(res, 429, { error: "bohat zyada try ho gayi, ek ghante baad try karo" });
+      hits.push(now); transcribeHits.set(uid, hits);
+      const body = await readBody(req, 30 * 1024 * 1024);
+      const up = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
+        method: "POST",
+        headers: { "xi-api-key": ELEVENLABS_API_KEY, "Content-Type": req.headers["content-type"] || "multipart/form-data" },
+        body,
+      });
+      const text = await up.text();
+      log("transcribe", uid, "status", up.status, (body.length / 1048576).toFixed(1) + "MB");
+      res.writeHead(up.status, Object.assign({ "Content-Type": "application/json" }, CORS_HEADERS));
+      return res.end(text);
     }
 
     if (req.method === "POST" && url.pathname === "/export") {

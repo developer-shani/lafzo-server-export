@@ -350,7 +350,7 @@ const server = http.createServer(async (req, res) => {
       });
       const gj = await gr.json();
       const txt = gj.choices && gj.choices[0] && gj.choices[0].message && gj.choices[0].message.content || "";
-      if (!gr.ok || !txt) return sendJson(res, 502, { error: "AI jawab nahi aaya" });
+      if (!gr.ok || !txt) return sendJson(res, 502, { error: "AI jawab nahi aaya", detail: (gj.error&&gj.error.message)||gr.status });
       return sendJson(res, 200, { candidates: [{ content: { parts: [{ text: txt }] } }] });
     }
     if (req.method === "POST" && url.pathname === "/transcribe") {

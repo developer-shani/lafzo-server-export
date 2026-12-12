@@ -34,6 +34,7 @@ const FFPROBE = process.env.FFPROBE || "ffprobe";
 const X264_PRESET = process.env.X264_PRESET || "veryfast";
 const EXPORT_KEY = process.env.EXPORT_KEY || "";
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || "";
+const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || "";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
 const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || "";
@@ -334,7 +335,7 @@ const server = http.createServer(async (req, res) => {
         } catch (e) {}
       }
       /* free Gemini key na chale to Groq free chat fallback */
-      if (!GROQ_API_KEY) return sendJson(res, 503, { error: "AI server par set nahi hai" });
+      if (!GROQ_API_KEY && !NVIDIA_API_KEY) return sendJson(res, 503, { error: "AI server par set nahi hai" });
       const b = payload.body || {};
       const msgs = [];
       const sys = b.systemInstruction && b.systemInstruction.parts && b.systemInstruction.parts.map(x=>x.text||"").join(" ");
@@ -344,14 +345,22 @@ const server = http.createServer(async (req, res) => {
         content: (c.parts || []).map(x=>x.text||"").join(" "),
       }));
       let gr=null,gj={};
-      for (const gm of ["llama-3.1-8b-instant","openai/gpt-oss-20b","qwen/qwen3-32b","meta-llama/llama-4-scout-17b-16e-instruct"]) {
-        gr = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
-          body: JSON.stringify({ model: gm, messages: msgs, temperature: 0.7 }),
-        });
-        gj = await gr.json();
-        if (gr.ok) break;
+      const providers=[];
+      if (NVIDIA_API_KEY) providers.push({url:"https://integrate.api.nvidia.com/v1/chat/completions",key:NVIDIA_API_KEY,
+        models:["meta/llama-3.3-70b-instruct","deepseek-ai/deepseek-r1","qwen/qwen2.5-72b-instruct","meta/llama-3.1-8b-instruct"]});
+      if (GROQ_API_KEY) providers.push({url:"https://api.groq.com/openai/v1/chat/completions",key:GROQ_API_KEY,
+        models:["llama-3.1-8b-instant","openai/gpt-oss-20b","qwen/qwen3-32b"]});
+      for (const pr of providers) {
+        for (const gm of pr.models) {
+          gr = await fetch(pr.url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + pr.key },
+            body: JSON.stringify({ model: gm, messages: msgs, temperature: 0.7, max_tokens: 1024 }),
+          });
+          gj = await gr.json();
+          if (gr.ok) break;
+        }
+        if (gr && gr.ok) break;
       }
       const txt = gj.choices && gj.choices[0] && gj.choices[0].message && gj.choices[0].message.content || "";
       if (!gr.ok || !txt) return sendJson(res, 502, { error: "AI jawab nahi aaya", detail: (gj.error&&gj.error.message)||gr.status });

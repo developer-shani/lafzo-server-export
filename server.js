@@ -489,6 +489,12 @@ const server = http.createServer(async (req, res) => {
       const job={id,type:url.pathname.endsWith("clip")?"clip":"analyze",url:"https://www.youtube.com/watch?v="+vid,
         start:Math.max(0,Math.round(+p.start||0)),end:Math.round(+p.end||0),status:"pending",result:null,error:null,createdAt:Date.now()};
       if(job.type==="clip"&&(job.end-job.start<5||job.end-job.start>90))return sendJson(res,400,{error:"clip 5-90 second ka ho"});
+      if(job.type==="analyze"){
+        for(const old of ytJobs.values()){
+          if(old.type==="analyze"&&old.url===job.url&&Date.now()-old.createdAt<7200000&&(old.status==="done"||old.status==="pending"||old.status==="working"))
+            return sendJson(res,200,{jobId:old.id,status:old.status,cached:true});
+        }
+      }
       ytJobs.set(id,job);
       return sendJson(res,200,{jobId:id,status:"pending"});
     }
@@ -548,10 +554,20 @@ const server = http.createServer(async (req, res) => {
           const segs=gj.segments.map(s=>({start:Math.round(s.start),end:Math.round(s.end),text:String(s.text||"").trim()})).filter(s=>s.text);
           const lines=segs.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n").slice(0,24000);
           const prompt="Tum viral short-form clip expert ho. Neeche YouTube video ki transcript hai timestamps ke saath. Is mein se 5 SAB SE VIRAL clips chuno jo Reels/Shorts par chalein: pehle 2 second mein zor daar hook, mukammal baat, jazbaat ya hairani ya faida, 20-45 second lambai. Har clip ka start wahi second jahan hook shuru hota hai, end jahan baat mukammal hoti hai. Sirf JSON array do, koi aur text nahi: [{\"start\":12,\"end\":48,\"title\":\"Roman Urdu hook title\",\"why\":\"kyun viral hoga ek line\",\"score\":92}]\n\nTranscript:\n"+lines;
-          const ai=await aiChat([{role:"user",content:prompt}]);
-          let clips=[]; try{clips=JSON.parse((ai.match(/\[[\s\S]*\]/)||["[]"])[0])}catch(e){}
-          clips=clips.filter(c=>c&&isFinite(c.start)&&isFinite(c.end)&&c.end>c.start).slice(0,5)
-            .map(c=>({start:Math.max(0,Math.round(c.start)),end:Math.min(dur||9999,Math.round(c.end)),title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}));
+          let clips=[];
+          for(let attempt=0;attempt<2&&!clips.length;attempt++){
+            try{
+              const ai=await aiChat([{role:"user",content:attempt?prompt+"\n\nKHAS: sirf JSON array, pehla harf [ aur aakhri ] ho, koi text nahi.":prompt}]);
+              clips=JSON.parse((String(ai).match(/\[[\s\S]*\]/)||["[]"])[0]);
+              if(!Array.isArray(clips))clips=[];
+            }catch(e){clips=[]}
+          }
+          clips=clips.filter(c=>c&&isFinite(c.start)&&isFinite(c.end)&&c.end>c.start)
+            .map(c=>{let st=Math.max(0,Math.round(c.start)),en=Math.min(dur||9999,Math.round(c.end));
+              if(en-st<15)en=Math.min(dur||en+15,st+30); if(en-st>60)en=st+60;
+              return {start:st,end:en,title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}})
+            .filter((c,i,a)=>!a.slice(0,i).some(o=>Math.abs(o.start-c.start)<20))
+            .sort((a,b)=>b.score-a.score).slice(0,5);
           if(!clips.length){
             /* backup: transcript ke sab se mazboot hisse khud chuno */
             const scored=segs.map((sg,i)=>({i,score:sg.text.length+(/[!?]/.test(sg.text)?40:0)+(/\b(never|always|secret|truth|allah|love|fear|death|life|money|success)\b/i.test(sg.text)?30:0)}))

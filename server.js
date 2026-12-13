@@ -321,7 +321,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/health") {
-      return sendJson(res, 200, { ok: true, version: VERSION, jobs: jobs.size, rendering, queued: queue.length, maxConcurrent: MAX_CONCURRENT, keyRequired: !!EXPORT_KEY });
+      let pot="down";try{const pr=await fetch("http://127.0.0.1:4416/ping");pot=pr.status}catch(e){} return sendJson(res, 200, { ok: true, pot, version: VERSION, jobs: jobs.size, rendering, queued: queue.length, maxConcurrent: MAX_CONCURRENT, keyRequired: !!EXPORT_KEY });
     }
     if (req.method === "GET" && url.pathname === "/") {
       const body = "Lafzo Server Export " + VERSION + " — POST /export, GET /health\n";

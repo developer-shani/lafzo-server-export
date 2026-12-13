@@ -477,10 +477,10 @@ const server = http.createServer(async (req, res) => {
       const link="https://www.youtube.com/watch?v="+vid;
       const dir=path.join(JOBS_DIR,"yt-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
       try{
-        const meta=JSON.parse(await runCmd("yt-dlp",["--no-warnings","-j","--skip-download","--js-runtimes","node",link],90000));
+        const meta=JSON.parse(await runCmd("yt-dlp",["--no-warnings","-j","--skip-download","--js-runtimes","node","--extractor-args","youtube:player_client=web_embedded,android,ios",link],90000));
         const dur=Math.round(meta.duration||0);
         if(dur>3600)return sendJson(res,400,{error:"Video 1 ghante se lambi hai, chhoti video do"});
-        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","-f","bestaudio[ext=m4a]/bestaudio","-x","--audio-format","mp3","--audio-quality","64K","-o",path.join(dir,"a.%(ext)s"),link],240000);
+        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","--extractor-args","youtube:player_client=web_embedded,android,ios","-f","bestaudio[ext=m4a]/bestaudio","-x","--audio-format","mp3","--audio-quality","64K","-o",path.join(dir,"a.%(ext)s"),link],240000);
         const mp3=fs.readdirSync(dir).find(f=>f.startsWith("a."));
         if(!mp3)throw new Error("awaz nahi mili");
         const fd=new FormData(); fd.append("file",new Blob([fs.readFileSync(path.join(dir,mp3))]),"a.mp3");
@@ -509,7 +509,7 @@ const server = http.createServer(async (req, res) => {
       if(end-start<5||end-start>90)return sendJson(res,400,{error:"clip 5-90 second ka ho"});
       const dir=path.join(JOBS_DIR,"ytc-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
       try{
-        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","-f","bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b","--download-sections","*"+start+"-"+end,"--force-keyframes-at-cuts","-o",path.join(dir,"c.%(ext)s"),"https://www.youtube.com/watch?v="+vid],240000);
+        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","--extractor-args","youtube:player_client=web_embedded,android,ios","-f","bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b","--download-sections","*"+start+"-"+end,"--force-keyframes-at-cuts","-o",path.join(dir,"c.%(ext)s"),"https://www.youtube.com/watch?v="+vid],240000);
         const src=fs.readdirSync(dir).find(f=>f.startsWith("c."));
         if(!src)throw new Error("clip nahi kata");
         const out=path.join(dir,"clip.mp4");

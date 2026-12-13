@@ -3,7 +3,6 @@
 # Build: Railway apne builder se banata hai (Dockerfile auto-detect).
 # Port: Railway $PORT env deta hai; server.js usi par sunta hai (default 8080).
 FROM node:20-slim
-RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -11,6 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ffmpeg curl ca-certificates fontconfig python3 \
     && rm -rf /var/lib/apt/lists/*
+RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp
 
 # Lafzo fonts (Google Fonts, OFL/Apache license — free): app ke TEMPLATES wale fonts.
 # Koi file 404 ho to build NAHI tootegi (|| true) — us font ka fallback lagega.

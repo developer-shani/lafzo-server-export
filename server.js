@@ -278,6 +278,30 @@ function sweepOldJobs() {
 }
 setInterval(sweepOldJobs, 5 * 60 * 1000).unref();
 
+
+/* v220 YouTube viral clips: link -> transcript -> AI hooks -> clip */
+const { execFile: ef2 } = require("child_process");
+function runCmd(cmd,args,timeout){return new Promise((res,rej)=>{ef2(cmd,args,{timeout:timeout||120000,maxBuffer:32*1024*1024},(e,so,se)=>{if(e)rej(new Error(String(se||e.message).slice(0,300)));else res(so)})})}
+async function ytAuth(req,res){
+  const auth=String(req.headers.authorization||"");const idToken=auth.startsWith("Bearer ")?auth.slice(7):"";
+  if(!idToken||!FIREBASE_WEB_API_KEY){sendJson(res,401,{error:"login zaroori hai"});return null}
+  try{const vr=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+FIREBASE_WEB_API_KEY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken})});
+  const vj=await vr.json();const uid=(vj.users&&vj.users[0]&&vj.users[0].localId)||"";
+  if(!uid){sendJson(res,401,{error:"login verify nahi hua"});return null}return uid}catch(e){sendJson(res,401,{error:"login verify nahi hua"});return null}
+}
+function ytId(u){const m=String(u||"").match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{6,})/);return m?m[1]:null}
+async function aiChat(msgs){
+  const providers=[];
+  if(NVIDIA_API_KEY)providers.push({url:"https://integrate.api.nvidia.com/v1/chat/completions",key:NVIDIA_API_KEY,models:["meta/llama-3.3-70b-instruct","qwen/qwen2.5-72b-instruct"]});
+  if(GROQ_API_KEY)providers.push({url:"https://api.groq.com/openai/v1/chat/completions",key:GROQ_API_KEY,models:["llama-3.3-70b-versatile","llama-3.1-8b-instant"]});
+  for(const pr of providers)for(const gm of pr.models){
+    try{const gr=await fetch(pr.url,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+pr.key},body:JSON.stringify({model:gm,messages:msgs,temperature:0.4,max_tokens:1500})});
+    const gj=await gr.json().catch(()=>({}));const txt=gj.choices&&gj.choices[0]&&gj.choices[0].message&&gj.choices[0].message.content||"";
+    if(gr.ok&&txt)return txt}catch(e){}
+  }
+  return "";
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://x");
@@ -443,6 +467,58 @@ const server = http.createServer(async (req, res) => {
       log("transcribe", uid, "status", up.status, (body.length / 1048576).toFixed(1) + "MB");
       res.writeHead(up.status, Object.assign({ "Content-Type": "application/json" }, CORS_HEADERS));
       return res.end(text);
+    }
+
+
+    if (req.method === "POST" && url.pathname === "/yt/analyze") {
+      const uid=await ytAuth(req,res); if(!uid)return;
+      const body=await readBody(req,64*1024); let p={}; try{p=JSON.parse(body.toString("utf8"))}catch(e){}
+      const vid=ytId(p.url); if(!vid)return sendJson(res,400,{error:"YouTube link sahi nahi hai"});
+      const link="https://www.youtube.com/watch?v="+vid;
+      const dir=path.join(JOBS_DIR,"yt-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
+      try{
+        const meta=JSON.parse(await runCmd("yt-dlp",["--no-warnings","-j","--skip-download","--js-runtimes","node",link],90000));
+        const dur=Math.round(meta.duration||0);
+        if(dur>3600)return sendJson(res,400,{error:"Video 1 ghante se lambi hai, chhoti video do"});
+        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","-f","bestaudio[ext=m4a]/bestaudio","-x","--audio-format","mp3","--audio-quality","64K","-o",path.join(dir,"a.%(ext)s"),link],240000);
+        const mp3=fs.readdirSync(dir).find(f=>f.startsWith("a."));
+        if(!mp3)throw new Error("awaz nahi mili");
+        const fd=new FormData(); fd.append("file",new Blob([fs.readFileSync(path.join(dir,mp3))]),"a.mp3");
+        fd.append("model","whisper-large-v3-turbo"); fd.append("response_format","verbose_json");
+        fd.append("timestamp_granularities[]","segment");
+        const gr=await fetch("https://api.groq.com/openai/v1/audio/transcriptions",{method:"POST",headers:{Authorization:"Bearer "+GROQ_API_KEY},body:fd});
+        const gj=await gr.json().catch(()=>null);
+        if(!gr.ok||!gj||!gj.segments)return sendJson(res,502,{error:"transcript nahi bana, dobara try karo"});
+        const segs=gj.segments.map(s=>({start:Math.round(s.start),end:Math.round(s.end),text:String(s.text||"").trim()})).filter(s=>s.text);
+        const lines=segs.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n").slice(0,24000);
+        const prompt="Tum viral short-form clip expert ho. Neeche YouTube video ki transcript hai timestamps ke saath. Is mein se 5 SAB SE VIRAL clips chuno jo Reels/Shorts par chalein: pehle 2 second mein zor daar hook, mukammal baat, jazbaat ya hairani ya faida, 20-45 second lambai. Har clip ka start wahi second jahan hook shuru hota hai, end jahan baat mukammal hoti hai. Sirf JSON array do, koi aur text nahi: [{\"start\":12,\"end\":48,\"title\":\"Roman Urdu hook title\",\"why\":\"kyun viral hoga ek line\",\"score\":92}]\n\nTranscript:\n"+lines;
+        const ai=await aiChat([{role:"user",content:prompt}]);
+        let clips=[]; try{clips=JSON.parse((ai.match(/\[[\s\S]*\]/)||["[]"])[0])}catch(e){}
+        clips=clips.filter(c=>c&&isFinite(c.start)&&isFinite(c.end)&&c.end>c.start).slice(0,5)
+          .map(c=>({start:Math.max(0,Math.round(c.start)),end:Math.min(dur,Math.round(c.end)),title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}));
+        if(!clips.length)return sendJson(res,502,{error:"viral clips nahi mile, dobara try karo"});
+        return sendJson(res,200,{title:meta.title||"",duration:dur,clips});
+      }catch(e){log("yt analyze",e&&e.message);return sendJson(res,502,{error:"video check nahi hui — link public hai? dobara try karo"})}
+      finally{try{fs.rmSync(dir,{recursive:true,force:true})}catch(e){}}
+    }
+    if (req.method === "POST" && url.pathname === "/yt/clip") {
+      const uid=await ytAuth(req,res); if(!uid)return;
+      const body=await readBody(req,64*1024); let p={}; try{p=JSON.parse(body.toString("utf8"))}catch(e){}
+      const vid=ytId(p.url); if(!vid)return sendJson(res,400,{error:"YouTube link sahi nahi hai"});
+      const start=Math.max(0,Math.round(+p.start||0)),end=Math.round(+p.end||0);
+      if(end-start<5||end-start>90)return sendJson(res,400,{error:"clip 5-90 second ka ho"});
+      const dir=path.join(JOBS_DIR,"ytc-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
+      try{
+        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","-f","bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b","--download-sections","*"+start+"-"+end,"--force-keyframes-at-cuts","-o",path.join(dir,"c.%(ext)s"),"https://www.youtube.com/watch?v="+vid],240000);
+        const src=fs.readdirSync(dir).find(f=>f.startsWith("c."));
+        if(!src)throw new Error("clip nahi kata");
+        const out=path.join(dir,"clip.mp4");
+        await runCmd(FFMPEG,["-y","-i",path.join(dir,src),"-vf","crop='min(iw,ih*9/16)':ih,scale=720:1280","-r","30","-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-ar","48000","-movflags","+faststart",out],240000);
+        const data=fs.readFileSync(out);
+        res.writeHead(200,Object.assign({"Content-Type":"video/mp4","Content-Length":data.length},CORS_HEADERS));
+        return res.end(data);
+      }catch(e){log("yt clip",e&&e.message);return sendJson(res,502,{error:"clip nahi bana, dobara try karo"})}
+      finally{setTimeout(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch(e){}},5000)}
     }
 
     if (req.method === "POST" && url.pathname === "/export") {

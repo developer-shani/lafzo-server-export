@@ -8,9 +8,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # ffmpeg + fontconfig + curl (fonts download ke liye)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg curl ca-certificates fontconfig python3 \
+      ffmpeg curl ca-certificates fontconfig python3 python3-pip git \
     && rm -rf /var/lib/apt/lists/*
-RUN curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp
+RUN pip3 install --break-system-packages -U yt-dlp bgutil-ytdlp-pot-provider
+RUN git clone --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider /opt/bgutil && cd /opt/bgutil/server && npm install && npx tsc
 
 # Lafzo fonts (Google Fonts, OFL/Apache license — free): app ke TEMPLATES wale fonts.
 # Koi file 404 ho to build NAHI tootegi (|| true) — us font ka fallback lagega.
@@ -70,4 +71,4 @@ ENV MAX_UPLOAD_MB=200
 ENV MAX_DURATION_S=120
 
 EXPOSE 8080
-CMD ["node", "server.js"]
+CMD ["sh","-c","node /opt/bgutil/server/build/main.js & node server.js"]

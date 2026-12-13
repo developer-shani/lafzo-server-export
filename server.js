@@ -290,6 +290,13 @@ async function ytAuth(req,res){
   if(!uid){sendJson(res,401,{error:"login verify nahi hua"});return null}return uid}catch(e){sendJson(res,401,{error:"login verify nahi hua"});return null}
 }
 function ytId(u){const m=String(u||"").match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{6,})/);return m?m[1]:null}
+/* YouTube datacenter server ko 403 rokta hai (formats/captions nahi milte,
+   sirf storyboard). PO-token provider saath chale to yt-dlp ko token milta
+   hai aur formats khul jate hain. POT_BASE_URL na ho to purana tareeqa. */
+const POT_BASE_URL=process.env.POT_BASE_URL||"http://127.0.0.1:4416";
+function ytArgs(){const a=["--no-warnings","--js-runtimes","node","--extractor-args","youtube:player_client=web_embedded,android,ios"];
+  if(POT_BASE_URL)a.push("--extractor-args","youtubepot-bgutilhttp:base_url="+POT_BASE_URL);return a}
+function ytNoFormats(meta){const f=(meta&&meta.formats)||[];return !f.some(x=>x&&!/^sb\d+$/.test(String(x.format_id||"")))}
 async function aiChat(msgs){
   const providers=[];
   if(NVIDIA_API_KEY)providers.push({url:"https://integrate.api.nvidia.com/v1/chat/completions",key:NVIDIA_API_KEY,models:["meta/llama-3.3-70b-instruct","qwen/qwen2.5-72b-instruct"]});
@@ -477,10 +484,11 @@ const server = http.createServer(async (req, res) => {
       const link="https://www.youtube.com/watch?v="+vid;
       const dir=path.join(JOBS_DIR,"yt-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
       try{
-        const meta=JSON.parse(await runCmd("yt-dlp",["--no-warnings","-j","--skip-download","--js-runtimes","node","--extractor-args","youtube:player_client=web_embedded,android,ios",link],90000));
+        const meta=JSON.parse(await runCmd("yt-dlp",[...ytArgs(),"-j","--skip-download","--ignore-no-formats-error",link],90000));
         const dur=Math.round(meta.duration||0);
+        if(ytNoFormats(meta))return sendJson(res,502,{error:"YouTube server ko rok raha hai, thori der baad dobara try karo"});
         if(dur>3600)return sendJson(res,400,{error:"Video 1 ghante se lambi hai, chhoti video do"});
-        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","--extractor-args","youtube:player_client=web_embedded,android,ios","-f","bestaudio[ext=m4a]/bestaudio","-x","--audio-format","mp3","--audio-quality","64K","-o",path.join(dir,"a.%(ext)s"),link],240000);
+        await runCmd("yt-dlp",[...ytArgs(),"-f","bestaudio[ext=m4a]/bestaudio","-x","--audio-format","mp3","--audio-quality","64K","-o",path.join(dir,"a.%(ext)s"),link],240000);
         const mp3=fs.readdirSync(dir).find(f=>f.startsWith("a."));
         if(!mp3)throw new Error("awaz nahi mili");
         const fd=new FormData(); fd.append("file",new Blob([fs.readFileSync(path.join(dir,mp3))]),"a.mp3");
@@ -509,7 +517,7 @@ const server = http.createServer(async (req, res) => {
       if(end-start<5||end-start>90)return sendJson(res,400,{error:"clip 5-90 second ka ho"});
       const dir=path.join(JOBS_DIR,"ytc-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
       try{
-        await runCmd("yt-dlp",["--no-warnings","--js-runtimes","node","--extractor-args","youtube:player_client=web_embedded,android,ios","-f","bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b","--download-sections","*"+start+"-"+end,"--force-keyframes-at-cuts","-o",path.join(dir,"c.%(ext)s"),"https://www.youtube.com/watch?v="+vid],240000);
+        await runCmd("yt-dlp",[...ytArgs(),"-f","bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b","--download-sections","*"+start+"-"+end,"--force-keyframes-at-cuts","-o",path.join(dir,"c.%(ext)s"),"https://www.youtube.com/watch?v="+vid],240000);
         const src=fs.readdirSync(dir).find(f=>f.startsWith("c."));
         if(!src)throw new Error("clip nahi kata");
         const out=path.join(dir,"clip.mp4");

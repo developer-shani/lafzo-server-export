@@ -410,7 +410,7 @@ const server = http.createServer(async (req, res) => {
           if (fileBuf) {
             const fd = new FormData();
             fd.append("file", new Blob([fileBuf]), fileName);
-            fd.append("model", "whisper-large-v3");
+            fd.append("model", "whisper-large-v3-turbo");
             fd.append("response_format", "verbose_json");
             fd.append("timestamp_granularities[]", "word");
             fd.append("temperature", "0");

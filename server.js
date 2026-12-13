@@ -477,56 +477,81 @@ const server = http.createServer(async (req, res) => {
     }
 
 
-    if (req.method === "POST" && url.pathname === "/yt/analyze") {
+
+    /* v222: YouTube kaam VM worker karta hai (Railway IP block hai) */
+    if (!global.ytJobs) global.ytJobs = new Map();
+    const ytJobs = global.ytJobs;
+    if (req.method === "POST" && (url.pathname === "/yt/analyze" || url.pathname === "/yt/clip")) {
       const uid=await ytAuth(req,res); if(!uid)return;
       const body=await readBody(req,64*1024); let p={}; try{p=JSON.parse(body.toString("utf8"))}catch(e){}
       const vid=ytId(p.url); if(!vid)return sendJson(res,400,{error:"YouTube link sahi nahi hai"});
-      const link="https://www.youtube.com/watch?v="+vid;
-      const dir=path.join(JOBS_DIR,"yt-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
-      try{
-        const meta=JSON.parse(await runCmd("yt-dlp",[...ytArgs(),"-j","--skip-download","--ignore-no-formats-error",link],90000));
-        const dur=Math.round(meta.duration||0);
-        if(ytNoFormats(meta))return sendJson(res,502,{error:"YouTube server ko rok raha hai, thori der baad dobara try karo"});
-        if(dur>3600)return sendJson(res,400,{error:"Video 1 ghante se lambi hai, chhoti video do"});
-        await runCmd("yt-dlp",[...ytArgs(),"-f","bestaudio[ext=m4a]/bestaudio","-x","--audio-format","mp3","--audio-quality","64K","-o",path.join(dir,"a.%(ext)s"),link],240000);
-        const mp3=fs.readdirSync(dir).find(f=>f.startsWith("a."));
-        if(!mp3)throw new Error("awaz nahi mili");
-        const fd=new FormData(); fd.append("file",new Blob([fs.readFileSync(path.join(dir,mp3))]),"a.mp3");
-        fd.append("model","whisper-large-v3-turbo"); fd.append("response_format","verbose_json");
-        fd.append("timestamp_granularities[]","segment");
-        const gr=await fetch("https://api.groq.com/openai/v1/audio/transcriptions",{method:"POST",headers:{Authorization:"Bearer "+GROQ_API_KEY},body:fd});
-        const gj=await gr.json().catch(()=>null);
-        if(!gr.ok||!gj||!gj.segments)return sendJson(res,502,{error:"transcript nahi bana, dobara try karo"});
-        const segs=gj.segments.map(s=>({start:Math.round(s.start),end:Math.round(s.end),text:String(s.text||"").trim()})).filter(s=>s.text);
-        const lines=segs.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n").slice(0,24000);
-        const prompt="Tum viral short-form clip expert ho. Neeche YouTube video ki transcript hai timestamps ke saath. Is mein se 5 SAB SE VIRAL clips chuno jo Reels/Shorts par chalein: pehle 2 second mein zor daar hook, mukammal baat, jazbaat ya hairani ya faida, 20-45 second lambai. Har clip ka start wahi second jahan hook shuru hota hai, end jahan baat mukammal hoti hai. Sirf JSON array do, koi aur text nahi: [{\"start\":12,\"end\":48,\"title\":\"Roman Urdu hook title\",\"why\":\"kyun viral hoga ek line\",\"score\":92}]\n\nTranscript:\n"+lines;
-        const ai=await aiChat([{role:"user",content:prompt}]);
-        let clips=[]; try{clips=JSON.parse((ai.match(/\[[\s\S]*\]/)||["[]"])[0])}catch(e){}
-        clips=clips.filter(c=>c&&isFinite(c.start)&&isFinite(c.end)&&c.end>c.start).slice(0,5)
-          .map(c=>({start:Math.max(0,Math.round(c.start)),end:Math.min(dur,Math.round(c.end)),title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}));
-        if(!clips.length)return sendJson(res,502,{error:"viral clips nahi mile, dobara try karo"});
-        return sendJson(res,200,{title:meta.title||"",duration:dur,clips});
-      }catch(e){log("yt analyze",e&&e.message);return sendJson(res,502,{error:"video check nahi hui: "+String(e&&e.message||e).slice(0,220)})}
-      finally{try{fs.rmSync(dir,{recursive:true,force:true})}catch(e){}}
+      const id=crypto.randomBytes(8).toString("hex");
+      const job={id,type:url.pathname.endsWith("clip")?"clip":"analyze",url:"https://www.youtube.com/watch?v="+vid,
+        start:Math.max(0,Math.round(+p.start||0)),end:Math.round(+p.end||0),status:"pending",result:null,error:null,createdAt:Date.now()};
+      if(job.type==="clip"&&(job.end-job.start<5||job.end-job.start>90))return sendJson(res,400,{error:"clip 5-90 second ka ho"});
+      ytJobs.set(id,job);
+      return sendJson(res,200,{jobId:id,status:"pending"});
     }
-    if (req.method === "POST" && url.pathname === "/yt/clip") {
-      const uid=await ytAuth(req,res); if(!uid)return;
-      const body=await readBody(req,64*1024); let p={}; try{p=JSON.parse(body.toString("utf8"))}catch(e){}
-      const vid=ytId(p.url); if(!vid)return sendJson(res,400,{error:"YouTube link sahi nahi hai"});
-      const start=Math.max(0,Math.round(+p.start||0)),end=Math.round(+p.end||0);
-      if(end-start<5||end-start>90)return sendJson(res,400,{error:"clip 5-90 second ka ho"});
-      const dir=path.join(JOBS_DIR,"ytc-"+vid+"-"+Date.now()); fs.mkdirSync(dir,{recursive:true});
-      try{
-        await runCmd("yt-dlp",[...ytArgs(),"-f","bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b","--download-sections","*"+start+"-"+end,"--force-keyframes-at-cuts","-o",path.join(dir,"c.%(ext)s"),"https://www.youtube.com/watch?v="+vid],240000);
-        const src=fs.readdirSync(dir).find(f=>f.startsWith("c."));
-        if(!src)throw new Error("clip nahi kata");
-        const out=path.join(dir,"clip.mp4");
-        await runCmd(FFMPEG,["-y","-i",path.join(dir,src),"-vf","crop='min(iw,ih*9/16)':ih,scale=720:1280","-r","30","-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-ar","48000","-movflags","+faststart",out],240000);
-        const data=fs.readFileSync(out);
+    if (req.method === "GET" && url.pathname.startsWith("/yt/job/")) {
+      const parts2=url.pathname.split("/").filter(Boolean);
+      const job=ytJobs.get(parts2[2]);
+      if(!job)return sendJson(res,404,{error:"job nahi mila"});
+      if(parts2[3]==="download"){
+        if(job.status!=="done"||!job.file)return sendJson(res,404,{error:"clip tayyar nahi"});
+        const data=fs.readFileSync(job.file);
         res.writeHead(200,Object.assign({"Content-Type":"video/mp4","Content-Length":data.length},CORS_HEADERS));
         return res.end(data);
-      }catch(e){log("yt clip",e&&e.message);return sendJson(res,502,{error:"clip nahi bana, dobara try karo"})}
-      finally{setTimeout(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch(e){}},5000)}
+      }
+      return sendJson(res,200,{status:job.status,result:job.result,error:job.error});
+    }
+    if (req.method === "GET" && url.pathname === "/yt/worker/next") {
+      if(!checkKey(req))return sendJson(res,401,{error:"unauthorized"});
+      for(const job of ytJobs.values()){
+        if(job.status==="pending"){job.status="working";return sendJson(res,200,{job:{id:job.id,type:job.type,url:job.url,start:job.start,end:job.end}})}
+      }
+      return sendJson(res,200,{job:null});
+    }
+    if (req.method === "POST" && url.pathname.startsWith("/yt/worker/")) {
+      if(!checkKey(req))return sendJson(res,401,{error:"unauthorized"});
+      const parts2=url.pathname.split("/").filter(Boolean);
+      const job=ytJobs.get(parts2[2]);
+      if(!job)return sendJson(res,404,{error:"job nahi mila"});
+      if(parts2[3]==="fail"){
+        const body=await readBody(req,64*1024); let p={}; try{p=JSON.parse(body.toString("utf8"))}catch(e){}
+        job.status="error"; job.error=String(p.error||"video nahi mili").slice(0,200);
+        return sendJson(res,200,{ok:true});
+      }
+      if(parts2[3]==="clipfile"){
+        const data=await readBody(req,60*1024*1024);
+        const dir=path.join(JOBS_DIR,"ytjob-"+job.id); fs.mkdirSync(dir,{recursive:true});
+        job.file=path.join(dir,"clip.mp4"); fs.writeFileSync(job.file,data);
+        job.status="done"; job.result={download:"/yt/job/"+job.id+"/download"};
+        return sendJson(res,200,{ok:true});
+      }
+      if(parts2[3]==="audio"){
+        const title=decodeURIComponent(req.headers["x-yt-title"]||"");
+        const dur=parseInt(req.headers["x-yt-duration"]||"0",10)||0;
+        const data=await readBody(req,40*1024*1024);
+        try{
+          const fd=new FormData(); fd.append("file",new Blob([data]),"a.mp3");
+          fd.append("model","whisper-large-v3-turbo"); fd.append("response_format","verbose_json");
+          fd.append("timestamp_granularities[]","segment");
+          const gr=await fetch("https://api.groq.com/openai/v1/audio/transcriptions",{method:"POST",headers:{Authorization:"Bearer "+GROQ_API_KEY},body:fd});
+          const gj=await gr.json().catch(()=>null);
+          if(!gr.ok||!gj||!gj.segments)throw new Error("transcript nahi bana");
+          const segs=gj.segments.map(s=>({start:Math.round(s.start),end:Math.round(s.end),text:String(s.text||"").trim()})).filter(s=>s.text);
+          const lines=segs.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n").slice(0,24000);
+          const prompt="Tum viral short-form clip expert ho. Neeche YouTube video ki transcript hai timestamps ke saath. Is mein se 5 SAB SE VIRAL clips chuno jo Reels/Shorts par chalein: pehle 2 second mein zor daar hook, mukammal baat, jazbaat ya hairani ya faida, 20-45 second lambai. Har clip ka start wahi second jahan hook shuru hota hai, end jahan baat mukammal hoti hai. Sirf JSON array do, koi aur text nahi: [{\"start\":12,\"end\":48,\"title\":\"Roman Urdu hook title\",\"why\":\"kyun viral hoga ek line\",\"score\":92}]\n\nTranscript:\n"+lines;
+          const ai=await aiChat([{role:"user",content:prompt}]);
+          let clips=[]; try{clips=JSON.parse((ai.match(/\[[\s\S]*\]/)||["[]"])[0])}catch(e){}
+          clips=clips.filter(c=>c&&isFinite(c.start)&&isFinite(c.end)&&c.end>c.start).slice(0,5)
+            .map(c=>({start:Math.max(0,Math.round(c.start)),end:Math.min(dur||9999,Math.round(c.end)),title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}));
+          if(!clips.length)throw new Error("viral clips nahi mile");
+          job.status="done"; job.result={title,duration:dur,clips};
+        }catch(e){job.status="error";job.error=String(e&&e.message||e).slice(0,200)}
+        return sendJson(res,200,{ok:true});
+      }
+      return sendJson(res,404,{error:"not found"});
     }
 
     if (req.method === "POST" && url.pathname === "/export") {

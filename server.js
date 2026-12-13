@@ -507,7 +507,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/yt/worker/next") {
       if(!checkKey(req))return sendJson(res,401,{error:"unauthorized"});
       for(const job of ytJobs.values()){
-        if(job.status==="pending"){job.status="working";return sendJson(res,200,{job:{id:job.id,type:job.type,url:job.url,start:job.start,end:job.end}})}
+        if(job.status==="working"&&Date.now()-(job.takenAt||0)>150000){job.retries=(job.retries||0)+1;if(job.retries>3){job.status="error";job.error="Video check mein masla aa gaya, dobara try karo"}else job.status="pending"}
+        if(job.status==="pending"){job.status="working";job.takenAt=Date.now();return sendJson(res,200,{job:{id:job.id,type:job.type,url:job.url,start:job.start,end:job.end}})}
       }
       return sendJson(res,200,{job:null});
     }

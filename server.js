@@ -481,14 +481,19 @@ const server = http.createServer(async (req, res) => {
     /* v222: YouTube kaam VM worker karta hai (Railway IP block hai) */
     if (!global.ytJobs) global.ytJobs = new Map();
     const ytJobs = global.ytJobs;
-    if (req.method === "POST" && (url.pathname === "/yt/analyze" || url.pathname === "/yt/clip")) {
+    if (req.method === "POST" && (url.pathname === "/yt/analyze" || url.pathname === "/yt/clip" || url.pathname === "/yt/reel")) {
       const uid=await ytAuth(req,res); if(!uid)return;
       const body=await readBody(req,64*1024); let p={}; try{p=JSON.parse(body.toString("utf8"))}catch(e){}
       const vid=ytId(p.url); if(!vid)return sendJson(res,400,{error:"YouTube link sahi nahi hai"});
       const id=crypto.randomBytes(8).toString("hex");
-      const job={id,type:url.pathname.endsWith("clip")?"clip":"analyze",url:"https://www.youtube.com/watch?v="+vid,
+      const job={id,type:url.pathname.endsWith("analyze")?"analyze":"clip",url:"https://www.youtube.com/watch?v="+vid,
         start:Math.max(0,Math.round(+p.start||0)),end:Math.round(+p.end||0),status:"pending",result:null,error:null,createdAt:Date.now()};
-      if(job.type==="clip"&&(job.end-job.start<5||job.end-job.start>90))return sendJson(res,400,{error:"clip 5-90 second ka ho"});
+      if(Array.isArray(p.segments)&&p.segments.length){
+        job.segments=p.segments.filter(x=>x&&isFinite(x.start)&&isFinite(x.end)&&x.end>x.start).slice(0,8)
+          .map(x=>({start:Math.max(0,Math.round(x.start)),end:Math.round(x.end)}));
+        const tot=job.segments.reduce((a,x)=>a+(x.end-x.start),0);
+        if(!job.segments.length||tot<10||tot>90)return sendJson(res,400,{error:"reel ke hissay sahi nahi hain"});
+      }else if(job.type==="clip"&&(job.end-job.start<5||job.end-job.start>90))return sendJson(res,400,{error:"clip 5-90 second ka ho"});
       if(job.type==="analyze"){
         for(const old of ytJobs.values()){
           if(old.type==="analyze"&&old.url===job.url&&Date.now()-old.createdAt<7200000&&(old.status==="done"||old.status==="pending"||old.status==="working"))
@@ -519,7 +524,7 @@ const server = http.createServer(async (req, res) => {
       for(const job of [...ytJobs.values()]){
         if(Date.now()-job.createdAt>3600000){try{if(job.file)fs.rmSync(path.dirname(job.file),{recursive:true,force:true})}catch(e){} ytJobs.delete(job.id);continue}
         if(job.status==="working"&&Date.now()-(job.takenAt||0)>600000){job.retries=(job.retries||0)+1;if(job.retries>3){job.status="error";job.error="Video check mein masla aa gaya, dobara try karo"}else job.status="pending"}
-        if(job.status==="pending"){job.status="working";job.takenAt=Date.now();return sendJson(res,200,{job:{id:job.id,type:job.type,url:job.url,start:job.start,end:job.end}})}
+        if(job.status==="pending"){job.status="working";job.takenAt=Date.now();return sendJson(res,200,{job:{id:job.id,type:job.type,url:job.url,start:job.start,end:job.end,segments:job.segments||null}})}
       }
       return sendJson(res,200,{job:null});
     }
@@ -552,14 +557,22 @@ const server = http.createServer(async (req, res) => {
           const gj=await gr.json().catch(()=>null);
           if(!gr.ok||!gj||!gj.segments)throw new Error("transcript nahi bana");
           const segs=gj.segments.map(s=>({start:Math.round(s.start),end:Math.round(s.end),text:String(s.text||"").trim()})).filter(s=>s.text);
-          const lines=segs.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n").slice(0,24000);
-          const prompt="Tum viral short-form clip expert ho. Neeche YouTube video ki transcript hai timestamps ke saath. Is mein se 5 SAB SE VIRAL clips chuno jo Reels/Shorts par chalein: pehle 2 second mein zor daar hook, mukammal baat, jazbaat ya hairani ya faida, 20-45 second lambai. Har clip ka start wahi second jahan hook shuru hota hai, end jahan baat mukammal hoti hai. Sirf JSON array do, koi aur text nahi: [{\"start\":12,\"end\":48,\"title\":\"Roman Urdu hook title\",\"why\":\"kyun viral hoga ek line\",\"score\":92}]\n\nTranscript:\n"+lines;
-          let clips=[];
+          /* poori video: lambi transcript ho to shuru/beech/aakhir sab se barabar hisse lo, sirf shuru nahi */
+          let useSegs=segs;
+          const totalChars=segs.reduce((a,s)=>a+s.text.length+12,0);
+          if(totalChars>24000){
+            const step=totalChars/24000;useSegs=[];let acc=0;
+            for(const sg of segs){acc+=sg.text.length+12;if(acc>=step){useSegs.push(sg);acc=0}}
+          }
+          const lines=useSegs.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n");
+          const prompt="Tum viral short-form reel expert ho. Neeche poori YouTube video ki transcript hai timestamps ke saath, shuru se aakhir tak. POORI video gaur se parho. Boring hissay, dohraai hui baatein aur khaali baatein hata do. Do cheezein banao:\n1) clips: video mein bolay janay walay har zaroori point par 5 se 8 alag viral clips — kuch shuru se, kuch beech se, kuch aakhir se, poori video mein phailay huay. Har clip 20-45 second, baat mukammal, pehle 2 second mein zor daar hook.\n2) reel: poori video se EK hi 30-50 second ki interesting reel ka plan — 5 ya 6 sab se achay hissay chuno, har hissa 5-10 second, har hissay mein baat mukammal ho (kahani adhoori na rahe, jo baat shuru ho us ka matlab poora ho). Pehla hissa sab se zor daar hook ho jo insan ko dekhne par majboor kare, phir baaki hissay is tartib mein ke dekhne walay ko poora message sahi samajh aaye. Kul lambai 30-50 second.\nSirf JSON object do, koi aur text nahi: {\"clips\":[{\"start\":12,\"end\":48,\"title\":\"Roman Urdu hook title\",\"why\":\"kyun viral hoga\",\"score\":92}],\"reel\":[{\"start\":12,\"end\":20}]}\n\nTranscript:\n"+lines;
+          let clips=[],reelSegs=[];
           for(let attempt=0;attempt<2&&!clips.length;attempt++){
             try{
-              const ai=await aiChat([{role:"user",content:attempt?prompt+"\n\nKHAS: sirf JSON array, pehla harf [ aur aakhri ] ho, koi text nahi.":prompt}]);
-              clips=JSON.parse((String(ai).match(/\[[\s\S]*\]/)||["[]"])[0]);
-              if(!Array.isArray(clips))clips=[];
+              const ai=await aiChat([{role:"user",content:attempt?prompt+"\n\nKHAS: sirf JSON object, pehla harf { aur aakhri } ho, koi text nahi.":prompt}]);
+              const obj=JSON.parse((String(ai).match(/\{[\s\S]*\}/)||["{}"])[0]);
+              clips=Array.isArray(obj.clips)?obj.clips:[];
+              if(Array.isArray(obj.reel))reelSegs=obj.reel;
             }catch(e){clips=[]}
           }
           clips=clips.filter(c=>c&&isFinite(c.start)&&isFinite(c.end)&&c.end>c.start)
@@ -567,7 +580,7 @@ const server = http.createServer(async (req, res) => {
               if(en-st<15)en=Math.min(dur||en+15,st+30); if(en-st>60)en=st+60;
               return {start:st,end:en,title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}})
             .filter((c,i,a)=>!a.slice(0,i).some(o=>Math.abs(o.start-c.start)<20))
-            .sort((a,b)=>b.score-a.score).slice(0,5);
+            .sort((a,b)=>b.score-a.score).slice(0,8).sort((a,b)=>a.start-b.start);
           if(!clips.length){
             /* backup: transcript ke sab se mazboot hisse khud chuno */
             const scored=segs.map((sg,i)=>({i,score:sg.text.length+(/[!?]/.test(sg.text)?40:0)+(/\b(never|always|secret|truth|allah|love|fear|death|life|money|success)\b/i.test(sg.text)?30:0)}))
@@ -576,12 +589,15 @@ const server = http.createServer(async (req, res) => {
             for(const sc of scored){
               const sg=segs[sc.i]; if(picked.some(p=>Math.abs(p.start-sg.start)<90))continue;
               picked.push({start:sg.start,end:Math.min(dur||sg.start+40,sg.start+38),title:sg.text.slice(0,60),why:"Mazboot hook wala hissa",score:85});
-              if(picked.length>=5)break;
+              if(picked.length>=8)break;
             }
             clips=picked.sort((a,b)=>a.start-b.start);
           }
           if(!clips.length)throw new Error("viral clips nahi mile");
-          job.status="done"; job.result={title,duration:dur,clips,segments:segs.slice(0,600)};
+          reelSegs=(reelSegs||[]).filter(x=>x&&isFinite(x.start)&&isFinite(x.end)&&x.end>x.start).slice(0,6)
+            .map(x=>({start:Math.max(0,Math.round(x.start)),end:Math.min(dur||9999,Math.round(x.end))}));
+          if(reelSegs.length<3)reelSegs=clips.slice(0,5).map(c=>({start:c.start,end:Math.min(c.end,c.start+9)}));
+          job.status="done"; job.result={title,duration:dur,clips,reel:reelSegs,segments:segs.slice(0,600)};
         }catch(e){job.status="error";job.error=String(e&&e.message||e).slice(0,200)}
         return sendJson(res,200,{ok:true});
       }

@@ -302,7 +302,7 @@ async function aiChat(msgs){
   if(NVIDIA_API_KEY)providers.push({url:"https://integrate.api.nvidia.com/v1/chat/completions",key:NVIDIA_API_KEY,models:["meta/llama-3.3-70b-instruct","qwen/qwen2.5-72b-instruct"]});
   if(GROQ_API_KEY)providers.push({url:"https://api.groq.com/openai/v1/chat/completions",key:GROQ_API_KEY,models:["llama-3.3-70b-versatile","llama-3.1-8b-instant"]});
   for(const pr of providers)for(const gm of pr.models){
-    try{const gr=await fetch(pr.url,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+pr.key},body:JSON.stringify({model:gm,messages:msgs,temperature:0.4,max_tokens:1500})});
+    try{const gr=await fetch(pr.url,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+pr.key},body:JSON.stringify({model:gm,messages:msgs,temperature:0.4,max_tokens:3000})});
     const gj=await gr.json().catch(()=>({}));const txt=gj.choices&&gj.choices[0]&&gj.choices[0].message&&gj.choices[0].message.content||"";
     if(gr.ok&&txt)return txt}catch(e){}
   }

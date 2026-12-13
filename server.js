@@ -546,6 +546,18 @@ const server = http.createServer(async (req, res) => {
           let clips=[]; try{clips=JSON.parse((ai.match(/\[[\s\S]*\]/)||["[]"])[0])}catch(e){}
           clips=clips.filter(c=>c&&isFinite(c.start)&&isFinite(c.end)&&c.end>c.start).slice(0,5)
             .map(c=>({start:Math.max(0,Math.round(c.start)),end:Math.min(dur||9999,Math.round(c.end)),title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}));
+          if(!clips.length){
+            /* backup: transcript ke sab se mazboot hisse khud chuno */
+            const scored=segs.map((sg,i)=>({i,score:sg.text.length+(/[!?]/.test(sg.text)?40:0)+(/\b(never|always|secret|truth|allah|love|fear|death|life|money|success)\b/i.test(sg.text)?30:0)}))
+              .sort((a,b)=>b.score-a.score);
+            const picked=[];
+            for(const sc of scored){
+              const sg=segs[sc.i]; if(picked.some(p=>Math.abs(p.start-sg.start)<90))continue;
+              picked.push({start:sg.start,end:Math.min(dur||sg.start+40,sg.start+38),title:sg.text.slice(0,60),why:"Mazboot hook wala hissa",score:85});
+              if(picked.length>=5)break;
+            }
+            clips=picked.sort((a,b)=>a.start-b.start);
+          }
           if(!clips.length)throw new Error("viral clips nahi mile");
           job.status="done"; job.result={title,duration:dur,clips};
         }catch(e){job.status="error";job.error=String(e&&e.message||e).slice(0,200)}

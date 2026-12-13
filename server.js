@@ -518,7 +518,7 @@ const server = http.createServer(async (req, res) => {
       if(!checkKey(req))return sendJson(res,401,{error:"unauthorized"});
       for(const job of [...ytJobs.values()]){
         if(Date.now()-job.createdAt>3600000){try{if(job.file)fs.rmSync(path.dirname(job.file),{recursive:true,force:true})}catch(e){} ytJobs.delete(job.id);continue}
-        if(job.status==="working"&&Date.now()-(job.takenAt||0)>150000){job.retries=(job.retries||0)+1;if(job.retries>3){job.status="error";job.error="Video check mein masla aa gaya, dobara try karo"}else job.status="pending"}
+        if(job.status==="working"&&Date.now()-(job.takenAt||0)>600000){job.retries=(job.retries||0)+1;if(job.retries>3){job.status="error";job.error="Video check mein masla aa gaya, dobara try karo"}else job.status="pending"}
         if(job.status==="pending"){job.status="working";job.takenAt=Date.now();return sendJson(res,200,{job:{id:job.id,type:job.type,url:job.url,start:job.start,end:job.end}})}
       }
       return sendJson(res,200,{job:null});
@@ -581,7 +581,7 @@ const server = http.createServer(async (req, res) => {
             clips=picked.sort((a,b)=>a.start-b.start);
           }
           if(!clips.length)throw new Error("viral clips nahi mile");
-          job.status="done"; job.result={title,duration:dur,clips};
+          job.status="done"; job.result={title,duration:dur,clips,segments:segs.slice(0,600)};
         }catch(e){job.status="error";job.error=String(e&&e.message||e).slice(0,200)}
         return sendJson(res,200,{ok:true});
       }

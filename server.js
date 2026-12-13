@@ -498,7 +498,7 @@ const server = http.createServer(async (req, res) => {
           .map(c=>({start:Math.max(0,Math.round(c.start)),end:Math.min(dur,Math.round(c.end)),title:String(c.title||"Viral clip").slice(0,80),why:String(c.why||"").slice(0,120),score:Math.min(99,Math.max(50,Math.round(c.score||80)))}));
         if(!clips.length)return sendJson(res,502,{error:"viral clips nahi mile, dobara try karo"});
         return sendJson(res,200,{title:meta.title||"",duration:dur,clips});
-      }catch(e){log("yt analyze",e&&e.message);return sendJson(res,502,{error:"video check nahi hui — link public hai? dobara try karo"})}
+      }catch(e){log("yt analyze",e&&e.message);return sendJson(res,502,{error:"video check nahi hui: "+String(e&&e.message||e).slice(0,220)})}
       finally{try{fs.rmSync(dir,{recursive:true,force:true})}catch(e){}}
     }
     if (req.method === "POST" && url.pathname === "/yt/clip") {

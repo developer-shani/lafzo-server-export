@@ -51,6 +51,30 @@ RUN mkdir -p /usr/share/fonts/truetype/lafzo && cd /usr/share/fonts/truetype/laf
     "ofl/plusjakartasans PlusJakartaSans[wght].ttf" \
     "ofl/notonastaliqurdu NotoNastaliqUrdu[wght].ttf" \
     "ofl/notonaskharabic NotoNaskhArabic[wght].ttf" \
+    "ofl/amiri Amiri-Regular.ttf" \
+    "ofl/amiri Amiri-Bold.ttf" \
+    "ofl/amiriquran AmiriQuran-Regular.ttf" \
+    "ofl/scheherazadenew ScheherazadeNew-Regular.ttf" \
+    "ofl/gulzar Gulzar-Regular.ttf" \
+    "ofl/arefruqaa ArefRuqaa-Regular.ttf" \
+    "ofl/arefruqaa ArefRuqaa-Bold.ttf" \
+    "ofl/reemkufi ReemKufi[wght].ttf" \
+    "ofl/elmessiri ElMessiri[wght].ttf" \
+    "ofl/markazitext MarkaziText[wght].ttf" \
+    "ofl/lateef Lateef-Regular.ttf" \
+    "ofl/lateef Lateef-Bold.ttf" \
+    "ofl/harmattan Harmattan-Regular.ttf" \
+    "ofl/harmattan Harmattan-Bold.ttf" \
+    "ofl/mirza Mirza-Regular.ttf" \
+    "ofl/mirza Mirza-Bold.ttf" \
+    "ofl/rakkas Rakkas-Regular.ttf" \
+    "ofl/lalezar Lalezar-Regular.ttf" \
+    "ofl/katibeh Katibeh-Regular.ttf" \
+    "ofl/cairo Cairo[wght].ttf" \
+    "ofl/tajawal Tajawal-Regular.ttf" \
+    "ofl/tajawal Tajawal-Bold.ttf" \
+    "ofl/almarai Almarai-Regular.ttf" \
+    "ofl/almarai Almarai-Bold.ttf" \
   ; do \
     set -- $spec; \
     url=$(echo "$2" | sed 's/\[/%5B/g; s/\]/%5D/g'); \

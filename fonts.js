@@ -35,6 +35,12 @@ const FONT_MAP = {
   "Plus Jakarta Sans": "Plus Jakarta Sans",
   "Noto Nastaliq Urdu": "Noto Nastaliq Urdu",
   "Noto Naskh Arabic": "Noto Naskh Arabic",
+  "Amiri": "Amiri", "Amiri Quran": "Amiri Quran", "Scheherazade New": "Scheherazade New",
+  "Gulzar": "Gulzar", "Aref Ruqaa": "Aref Ruqaa", "Reem Kufi": "Reem Kufi",
+  "El Messiri": "El Messiri", "Markazi Text": "Markazi Text", "Lateef": "Lateef",
+  "Harmattan": "Harmattan", "Mirza": "Mirza", "Rakkas": "Rakkas",
+  "Lalezar": "Lalezar", "Katibeh": "Katibeh", "Cairo": "Cairo",
+  "Tajawal": "Tajawal", "Almarai": "Almarai",
   // Aam fallback (har system par maujood)
   "DejaVu Sans": "DejaVu Sans",
 };

@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.1.1-railway"; // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.2.0-railway"; // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -58,14 +58,15 @@ function jobPaths(id) {
   };
 }
 
-function newJob(meta) {
+function newJob(meta, kind) {
   const id = crypto.randomBytes(8).toString("hex");
   const p = jobPaths(id);
   fs.mkdirSync(p.dir, { recursive: true });
   const job = {
-    id, status: "awaiting_video", progress: 0, error: null,
+    id, kind: kind || "export", status: "awaiting_video", progress: 0, error: null,
     createdAt: Date.now(), meta, duration: 0, renderMs: 0,
-    outputBytes: 0, downloadUrl: "/export/" + id + "/download",
+    outputBytes: 0, downloadUrl: (kind === "quran" ? "/quran-export/" : "/export/") + id + "/download",
+    uploads: {},
   };
   fs.writeFileSync(p.meta, JSON.stringify({ meta, createdAt: job.createdAt }, null, 2));
   jobs.set(id, job);
@@ -232,6 +233,99 @@ function startRender(job) {
   })();
 }
 
+
+/* ===== v250 Quran cloud rendering =====
+   POST /quran-export (JSON meta) -> {jobId}
+   PUT  /quran-export/:id/audio   (wav mix)
+   PUT  /quran-export/:id/scene/:i (video/image file)
+   POST /quran-export/:id/start   -> queued
+   GET  /quran-export/:id         -> status/progress
+   GET  /quran-export/:id/download
+   Scenes group timings par trim/loop/scale/crop 1080x1920 concat,
+   captions ASS (quran layout) burn, audio AAC 48k, yuv420p 30fps. */
+function quranPaths(id) {
+  const d = jobDir(id);
+  return { dir: d, audio: path.join(d, "audio.wav"), ass: path.join(d, "captions.ass"), out: path.join(d, "output.mp4") };
+}
+function scenePath(id, i, ext) { return path.join(jobDir(id), "scene-" + i + "." + ext); }
+const SCENE_EXTS = { mp4: 1, mov: 1, webm: 1, m4v: 1, jpg: 1, jpeg: 1, png: 1, webp: 1 };
+
+function startQuranRender(job) {
+  const p = quranPaths(job.id);
+  const meta = job.meta;
+  job.status = "rendering"; job.progress = 0;
+  const t0 = Date.now();
+  const duration = Math.min(MAX_DURATION_S, Math.max(1, +meta.duration || 0));
+  log("quran render start", job.id, "dur", duration, "groups", (meta.groups || []).length, "scenes", (meta.scenes || []).length);
+  (async () => {
+    try {
+      const built = buildAss(meta);
+      fs.writeFileSync(p.ass, built.ass);
+      const W = 1080, H = 1920;
+      const groups = (meta.groups || []).filter((g) => g && isFinite(g.start));
+      if (!groups.length) throw new Error("groups nahi hain");
+      // segments timeline ko poora tile karein (gap = pichla scene chalta rahe)
+      const segs = groups.map((g, i) => {
+        const start = i === 0 ? 0 : Math.max(0, +g.start || 0);
+        const end = i + 1 < groups.length ? Math.max(start + 0.1, +groups[i + 1].start || start + 0.1) : duration;
+        return { start, end: Math.min(duration, Math.max(start + 0.05, end)), sceneIndex: (g.sceneIndex == null ? -1 : +g.sceneIndex) };
+      }).filter((x) => x.end > x.start);
+      if (!segs.length) throw new Error("segments nahi bane");
+      const args = ["-y"];
+      const filters = [];
+      segs.forEach((seg, i) => {
+        const dur = (seg.end - seg.start).toFixed(3);
+        const sc = seg.sceneIndex >= 0 ? (meta.scenes || [])[seg.sceneIndex] : null;
+        const file = sc ? scenePath(job.id, seg.sceneIndex, sc.ext) : null;
+        if (sc && file && fs.existsSync(file)) {
+          if (sc.kind === "img") args.push("-loop", "1", "-t", dur, "-i", file);
+          else args.push("-stream_loop", "-1", "-t", dur, "-i", file);
+        } else {
+          args.push("-f", "lavfi", "-t", dur, "-i", "color=c=0x0a0908:s=" + W + "x" + H + ":r=30");
+        }
+        filters.push("[" + i + ":v]scale=" + W + ":" + H + ":force_original_aspect_ratio=increase,crop=" + W + ":" + H +
+          ",fps=30,setsar=1,trim=duration=" + dur + ",setpts=PTS-STARTPTS,format=yuv420p[s" + i + "]");
+      });
+      const audioIdx = segs.length;
+      const hasAudio = fs.existsSync(p.audio) && fs.statSync(p.audio).size > 1000;
+      if (hasAudio) args.push("-i", p.audio);
+      else args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
+      filters.push(segs.map((_, i) => "[s" + i + "]").join("") + "concat=n=" + segs.length + ":v=1:a=0[cat]");
+      filters.push("[cat]ass=" + escapeFilterPath(p.ass) + ",fps=30,scale=in_range=pc:out_range=tv,format=yuv420p[v]");
+      filters.push("[" + audioIdx + ":a]aresample=48000,apad,atrim=0:" + duration.toFixed(3) + "[a]");
+      args.push("-filter_complex", filters.join(";"),
+        "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-preset", X264_PRESET,
+        "-crf", "18", "-maxrate", "12M", "-bufsize", "24M", "-r", "30",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-t", duration.toFixed(3), "-movflags", "+faststart", p.out);
+      job.duration = duration;
+      await runFfmpeg(args, duration, (prog) => { job.progress = prog; });
+      job.renderMs = Date.now() - t0;
+      const outProbe = await ffprobe(p.out);
+      const ovs = outProbe.streams.find((x) => x.codec_type === "video");
+      const oas = outProbe.streams.find((x) => x.codec_type === "audio");
+      if (!ovs || ovs.width !== W || ovs.height !== H) throw new Error("output size ghalat");
+      if (!oas) throw new Error("output mein audio nahi");
+      job.outputBytes = fs.statSync(p.out).size;
+      // inputs delete (disk bachao), output download ke liye rakho
+      try { fs.unlinkSync(p.audio); } catch (e) {}
+      (meta.scenes || []).forEach((sc, i) => { try { fs.unlinkSync(scenePath(job.id, i, sc.ext)); } catch (e) {} });
+      job.status = "done"; job.progress = 1;
+      log("quran render done", job.id, "in", (job.renderMs / 1000).toFixed(1) + "s",
+        "out", (job.outputBytes / 1048576).toFixed(1) + "MB", "pix_fmt", ovs.pix_fmt, "fps", ovs.r_frame_rate);
+    } catch (e) {
+      job.status = "error";
+      job.error = String(e && e.message || e).slice(0, 300);
+      job.renderMs = Date.now() - t0;
+      log("quran render error", job.id, job.error);
+    } finally {
+      rendering--;
+      pumpQueue();
+    }
+  })();
+}
+
 function escapeFilterPath(p) {
   // ass filter mein path: ' : \ escape karo
   return "'" + p.replace(/'/g, "'\\''") + "'";
@@ -263,7 +357,7 @@ function pumpQueue() {
     const job = queue.shift();
     if (job.status !== "queued") continue;
     rendering++;
-    startRender(job);
+    if (job.kind === "quran") startQuranRender(job); else startRender(job);
   }
 }
 
@@ -602,6 +696,86 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res,200,{ok:true});
       }
       return sendJson(res,404,{error:"not found"});
+    }
+
+
+    if (req.method === "POST" && url.pathname === "/quran-export") {
+      if (!checkKey(req)) return sendJson(res, 401, { error: "unauthorized (x-lafzo-key)" });
+      const raw = await readBody(req, 5 * 1024 * 1024);
+      let meta; try { meta = JSON.parse(raw.toString("utf8")); } catch (e) { return sendJson(res, 400, { error: "invalid JSON" }); }
+      if (!meta || !Array.isArray(meta.words) || !meta.words.length) return sendJson(res, 400, { error: "words[] chahiye" });
+      if (!Array.isArray(meta.groups) || !meta.groups.length || meta.groups.length > 60) return sendJson(res, 400, { error: "groups sahi nahi" });
+      if (!Array.isArray(meta.scenes) || meta.scenes.length > 40) return sendJson(res, 400, { error: "scenes zyada hain" });
+      for (const sc of meta.scenes) {
+        if (!sc || (sc.kind !== "video" && sc.kind !== "img") || !SCENE_EXTS[String(sc.ext || "").toLowerCase()])
+          return sendJson(res, 400, { error: "scene kind/ext sahi nahi" });
+        sc.ext = String(sc.ext).toLowerCase();
+      }
+      if (!(+meta.duration > 0) || +meta.duration > MAX_DURATION_S) return sendJson(res, 400, { error: "duration limit " + MAX_DURATION_S + "s" });
+      meta.settings = Object.assign({}, meta.settings || {}, { aspect: "9:16", quality: "1080" });
+      if (!meta.style) meta.style = {};
+      meta.style.layout = "quran";
+      const job = newJob(meta, "quran");
+      job.status = "awaiting_uploads";
+      log("quran job created", job.id, "words", meta.words.length, "groups", meta.groups.length, "scenes", meta.scenes.length);
+      return sendJson(res, 200, { jobId: job.id, status: job.status });
+    }
+    if (req.method === "PUT" && parts[0] === "quran-export" && (parts[2] === "audio" || parts[2] === "scene")) {
+      if (!checkKey(req)) return sendJson(res, 401, { error: "unauthorized (x-lafzo-key)" });
+      const job = loadJob(parts[1]);
+      if (!job || job.kind !== "quran") return sendJson(res, 404, { error: "job nahi mila" });
+      if (job.status !== "awaiting_uploads") return sendJson(res, 409, { error: "upload ka waqt guzar gaya (" + job.status + ")" });
+      let dest, key;
+      if (parts[2] === "audio") { dest = quranPaths(job.id).audio; key = "audio"; }
+      else {
+        const i = parseInt(parts[3], 10);
+        const sc = (job.meta.scenes || [])[i];
+        if (!sc) return sendJson(res, 400, { error: "scene number ghalat" });
+        dest = scenePath(job.id, i, sc.ext); key = "scene" + i;
+      }
+      const maxBytes = MAX_UPLOAD_MB * 1024 * 1024;
+      const len = parseInt(req.headers["content-length"] || "0", 10);
+      if (len > maxBytes) return sendJson(res, 413, { error: "file bari hai (max " + MAX_UPLOAD_MB + "MB)" });
+      const ws = fs.createWriteStream(dest);
+      let size = 0, tooBig = false;
+      req.on("data", (c) => { size += c.length; if (size > maxBytes) tooBig = true; });
+      req.pipe(ws);
+      ws.on("finish", () => {
+        if (tooBig) { try { fs.unlinkSync(dest); } catch (e) {} return sendJson(res, 413, { error: "file bari hai" }); }
+        job.uploads[key] = size;
+        log("quran upload", job.id, key, (size / 1048576).toFixed(1) + "MB");
+        return sendJson(res, 200, { ok: true, key, bytes: size });
+      });
+      ws.on("error", () => sendJson(res, 500, { error: "upload failed" }));
+      return;
+    }
+    if (req.method === "POST" && parts[0] === "quran-export" && parts[2] === "start") {
+      if (!checkKey(req)) return sendJson(res, 401, { error: "unauthorized (x-lafzo-key)" });
+      const job = loadJob(parts[1]);
+      if (!job || job.kind !== "quran") return sendJson(res, 404, { error: "job nahi mila" });
+      if (job.status !== "awaiting_uploads") return sendJson(res, 409, { error: "pehle se shuru hai (" + job.status + ")" });
+      if (!job.uploads.audio) return sendJson(res, 400, { error: "audio upload nahi hui" });
+      const missing = (job.meta.scenes || []).map((_, i) => i).filter((i) => !job.uploads["scene" + i]);
+      if (missing.length) return sendJson(res, 400, { error: "scene upload adhoori: " + missing.join(",") });
+      job.status = "queued"; queue.push(job); pumpQueue();
+      return sendJson(res, 200, { jobId: job.id, status: job.status });
+    }
+    if (req.method === "GET" && parts[0] === "quran-export" && parts[1] && !parts[2]) {
+      const job = loadJob(parts[1]);
+      if (!job || job.kind !== "quran") return sendJson(res, 404, { error: "job nahi mila" });
+      return sendJson(res, 200, { jobId: job.id, status: job.status, progress: job.progress,
+        error: job.error, duration: job.duration, renderMs: job.renderMs,
+        outputBytes: job.outputBytes, downloadUrl: job.status === "done" ? job.downloadUrl : null });
+    }
+    if (req.method === "GET" && parts[0] === "quran-export" && parts[2] === "download") {
+      const job = loadJob(parts[1]);
+      if (!job || job.kind !== "quran") return sendJson(res, 404, { error: "job nahi mila" });
+      if (job.status !== "done") return sendJson(res, 409, { error: "abhi tayyar nahi (" + job.status + ")" });
+      const p = quranPaths(job.id);
+      const st = fs.statSync(p.out);
+      res.writeHead(200, Object.assign({ "Content-Type": "video/mp4", "Content-Length": st.size,
+        "Content-Disposition": 'attachment; filename="quran-reel-' + job.id + '.mp4"' }, CORS_HEADERS));
+      return fs.createReadStream(p.out).pipe(res);
     }
 
     if (req.method === "POST" && url.pathname === "/export") {

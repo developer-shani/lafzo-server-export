@@ -368,7 +368,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi) {
   while (bpQ.lines.length > 1 && postPx > 30) { postPx -= 2; bpQ = buildPost(postPx); }
   while (bpQ.lines.length > 2 && postPx > 16) { postPx -= 2; bpQ = buildPost(postPx); }
   // positions
-  const cyQ = clamp(style.posY, 0.44, 0.485) * H;
+  const cyQ = clamp(style.posY == null ? 0.465 : style.posY, 0.25, 0.8) * H;
   const keyCap = keyPx * (style.qcap || 0.72);
   const topCenterY = cyQ - keyCap / 2 - W * 0.058 * qScale - topPx * 0.36;
   const postFirstCenterY = cyQ + keyCap / 2 + W * 0.052 * qScale;
@@ -467,6 +467,16 @@ function buildAss(meta) {
     else if (style.layout === "quran") evs = buildQuranEvents(W, H, grp, grpEnd, style, gi);
     else evs = buildPhraseEvents(W, H, grp, grpEnd, style, base); // phrase + duo
     events.push(...evs);
+  });
+  // v250 Quran cloud: header (Surah+ayat) + watermark, poori duration
+  (meta.overlayTexts || []).forEach((o) => {
+    if (!o || !o.text) return;
+    events.push(makeEvent(W, {
+      start: 0, end: Math.max(1, +meta.duration || 3600), word: String(o.text).slice(0, 80),
+      px: Math.max(14, +o.size || 30), font: o.font || "Archivo", weight: 700,
+      color: o.color || "#ffffff", alpha: o.opacity == null ? 0.92 : Math.max(0, Math.min(1, +o.opacity)),
+      x: W / 2, yCenter: Math.max(20, Math.min(H - 20, +o.y || 96)), fadeMs: 0, outline: 0, shadow: 2,
+    }));
   });
   events.sort((a, b) => {
     const ta = a.match(/Dialogue: 0,(\d+:\d\d:\d\d\.\d\d)/);

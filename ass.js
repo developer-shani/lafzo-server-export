@@ -436,7 +436,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
   const chunks = arabicChunks(words);
   chunks.forEach((chunk, ci) => {
     const line = chunk.map((i) => words[i]);
-    let px = 116;
+    let px = 92 * (Math.max(0.5, Math.min(1.5, style.sizeMul || 0.78)) / 0.78); // v285 default scale kam + size slider
     const layout = () => {
       const gap = px * 0.16; // v285 saaf word gap — lafz jurte nahi
       const ms = line.map((w) => v2WordMetrics(meta, w, px));
@@ -447,7 +447,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       return { gap, ms, widths, total };
     };
     let lay = layout();
-    while (px > 42 && lay.total > W * 0.68) { px -= 2; lay = layout(); }
+    while (px > 36 && lay.total > W * 0.86) { px -= 2; lay = layout(); }
     const centers = [];
     let x = (W + lay.total) / 2;
     line.forEach((w, i) => { x -= lay.widths[i]; centers.push(x + lay.widths[i] / 2); x -= lay.gap; });
@@ -475,7 +475,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           color: gold && on ? "#FFD97A" : "#FFFFFF",
           alpha: 1,
           // ink center slot center par — advance center ka farq hatao
-          x: centers[ai] - m.shift, yCenter: H * 0.5 + fs * 0.07, fadeMs: 0,
+          x: centers[ai] - m.shift, yCenter: H * Math.max(0, Math.min(1, style.posY == null ? 0.5 : style.posY)) + fs * 0.07, fadeMs: 0,
           outline: 0, blur: 0,
           shadow: Math.max(1, px * 0.035), shadowAlpha: 0.72,
         }));
@@ -647,7 +647,7 @@ function buildAss(meta) {
   }));
   /* v275 Arabic: sirf Arabic V2 line — Roman/small/script layout band */
   if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || ""))) {
-    style.arabic = true; style.layout = "quran"; style.posY = 0.5;
+    style.arabic = true; style.layout = "quran"; if (!meta.style || meta.style.posY == null) style.posY = 0.5; // v285 position slider
     style.upper = false; style.mode = "full";
   }
   const active = activeWords(words, style);

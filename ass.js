@@ -506,8 +506,14 @@ function buildAss(meta) {
   else { W = settings.quality === "720" ? 720 : 1080; H = settings.quality === "720" ? 1280 : 1920; }
   style.aspect = settings.aspect;
   const words = (meta.words || []).filter((w) => w && w.text).map((w) => ({
-    text: String(w.text), start: +w.start || 0, end: (+w.end || 0) > (+w.start || 0) ? +w.end : (+w.start || 0) + 0.3, imp: !!w.imp,
+    text: String(w.text), code: w.code || "", page: +w.page || 0, endMark: !!w.endMark,
+    start: +w.start || 0, end: (+w.end || 0) > (+w.start || 0) ? +w.end : (+w.start || 0) + 0.3, imp: !!w.imp,
   }));
+  /* v275 Arabic: sirf Arabic V2 line — Roman/small/script layout band */
+  if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || ""))) {
+    style.arabic = true; style.layout = "quran"; style.posY = 0.5;
+    style.upper = false; style.mode = "full";
+  }
   const active = activeWords(words, style);
   const groups = (meta.groups && meta.groups.length)
     ? meta.groups.map((g) => ({ words: g.words, start: g.start, end: g.end }))

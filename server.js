@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.3.4-railway"; // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.3.5-railway"; // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -145,7 +145,8 @@ function startRender(job) {
 
   (async () => {
     try {
-      // 1. ASS banao
+      // 1. Arabic V2 fonts + ASS banao (Studio export par bhi)
+      const fontsDir = await ensureV2Fonts(meta, jobDir(job.id));
       const built = buildAss(meta);
       fs.writeFileSync(p.ass, built.ass);
       const W = built.width, H = built.height;
@@ -176,7 +177,7 @@ function startRender(job) {
         vf.push("scale=" + W + ":" + H + ":force_original_aspect_ratio=increase");
         vf.push("crop=" + W + ":" + H);
       }
-      vf.push("ass=" + escapeFilterPath(p.ass));
+      vf.push("ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : ""));
       vf.push("fps=30");
       // libass full-range (yuvj420p) deta hai — phone-safe limited range
       // yuv420p mein wapas lao (AGENTS.md: yuv444p/yuvj ne phone par rang kharab kiye)
@@ -259,7 +260,7 @@ async function ensureV2Fonts(meta, dir) {
   collect(meta.words);
   (meta.groups || []).forEach((g) => collect(g.words));
   // v272: Arabic job mein har lafz par V2 glyph lazmi
-  const _ar = meta.style && meta.style.arabic;
+  const _ar = (meta.style && meta.style.arabic) || (meta.words || []).some((w) => /[\u0600-\u06FF]/.test((w && w.text) || ""));
   const _all = [].concat(meta.words || [], ...(meta.groups || []).map((g) => g.words || []));
   if (_ar && _all.some((w) => w && w.text && (!w.code || !w.page)))
     throw new Error("King Fahad Complex V2 glyph nahi mila — dobara Analyze karo");

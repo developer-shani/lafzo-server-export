@@ -438,15 +438,16 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     const line = chunk.map((i) => words[i]);
     let px = 116;
     const layout = () => {
-      const gap = px * 0.04;
+      const gap = px * 0.16; // v285 saaf word gap — lafz jurte nahi
       const ms = line.map((w) => v2WordMetrics(meta, w, px));
-      // slot highlight (1.06x) समेत reserve
-      const widths = ms.map((m) => m.ink * 0.62); // v283 libass asal render scale, khaali waqfa nahi
+      // v285: slot font ki asal ADVANCE width par (preview jaisa).
+      // Pehle ink*0.62 tha — cloud text preview se aadha chhota aata tha.
+      const widths = ms.map((m) => m.adv * 1.06);
       const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
       return { gap, ms, widths, total };
     };
     let lay = layout();
-    while (px > 42 && lay.total > W * 0.60) { px -= 2; lay = layout(); }
+    while (px > 42 && lay.total > W * 0.68) { px -= 2; lay = layout(); }
     const centers = [];
     let x = (W + lay.total) / 2;
     line.forEach((w, i) => { x -= lay.widths[i]; centers.push(x + lay.widths[i] / 2); x -= lay.gap; });
@@ -462,15 +463,19 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
         if (e <= s) return;
         const drawPx = on && !gold ? px * 1.06 : px;
         const m = v2WordMetrics(meta, w, drawPx);
+        // v285: libass V2 glyph ko ASS fontsize ke ~0.475 guna render
+        // karta hai (p519 par naapa: fs116 -> ink 31/77/82/65/55px).
+        // Preview jaisa size chahiye to fontsize bara rakho.
+        const fs = drawPx / 0.475;
         evs.push(makeEvent(W, {
           start: s, end: e,
           word: w.code,
-          px: drawPx,
+          px: fs,
           font: "QCF2" + w.page, italic: false, weight: 400,
           color: gold && on ? "#FFD97A" : "#FFFFFF",
           alpha: 1,
           // ink center slot center par — advance center ka farq hatao
-          x: centers[ai] - m.shift, yCenter: H * 0.5, fadeMs: 0,
+          x: centers[ai] - m.shift, yCenter: H * 0.5 + fs * 0.07, fadeMs: 0,
           outline: 0, blur: 0,
           shadow: Math.max(1, px * 0.035), shadowAlpha: 0.72,
         }));

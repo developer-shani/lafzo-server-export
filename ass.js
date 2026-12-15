@@ -15,6 +15,8 @@ const path = require("path");
 const CONNECTORS = { jo: 1, keh: 1, ke: 1, aur: 1, albatta: 1, par: 1, mein: 1, hai: 1, hain: 1, to: 1, ka: 1, ki: 1, ne: 1, se: 1, bhi: 1, hi: 1, or: 1, phir: 1, jab: 1, tab: 1, agar: 1, magar: 1, lekin: 1, ek: 1, is: 1, us: 1, ye: 1, wo: 1, liye: 1, allah: 1 };
 const VERB_NEXT = { kar: 1, kare: 1, rakha: 1, rakho: 1, hai: 1, ho: 1, tha: 1, thi: 1, gaya: 1, gayi: 1, deta: 1, deti: 1, liya: 1, diya: 1, raha: 1, rahi: 1 };
 const VERB_ONLY = { kar: 1, kare: 1, rakha: 1, rakho: 1, kiya: 1, diya: 1, liya: 1, gaya: 1, gayi: 1 };
+const URDU_WORDS = {jo:"جو",keh:"کہ",ke:"کے",albatta:"البتہ",aur:"اور",or:"اور",lekin:"لیکن",magar:"مگر",phir:"پھر",jab:"جب",tab:"تب",agar:"اگر",kyun:"کیوں",kya:"کیا",nahi:"نہیں",bhi:"بھی",hi:"ہی",to:"تو",se:"سے",par:"پر",mein:"میں",ka:"کا",ki:"کی",ko:"کو",ne:"نے",hai:"ہے",hain:"ہیں",tha:"تھا",thi:"تھی",ek:"ایک",is:"اس",us:"اس",ye:"یہ",wo:"وہ",yeh:"یہ",woh:"وہ",liye:"لیے",allah:"اللہ",rab:"رب",dil:"دل",mohabbat:"محبت",sukoon:"سکون",yaqeen:"یقین",sabr:"صبر",shukr:"شکر",dua:"دعا",iman:"ایمان",noor:"نور",rehmat:"رحمت",maghfirat:"مغفرت",jannat:"جنت",duniya:"دنیا",aakhirat:"آخرت",zindagi:"زندگی",mout:"موت",haq:"حق",sach:"سچ",bharosa:"بھروسا",umeed:"امید",khauf:"خوف",taqwa:"تقویٰ",namaz:"نماز",quran:"قرآن",ayat:"آیت",surah:"سورہ",banda:"بندہ",insaan:"انسان",log:"لوگ",waqt:"وقت",din:"دن",raat:"رات",subah:"صبح",shaam:"شام",aaj:"آج",kal:"کل",hamesha:"ہمیشہ",kabhi:"کبھی",sab:"سب",har:"ہر",kuch:"کچھ",bohat:"بہت",zyada:"زیادہ",kam:"کم",acha:"اچھا",bura:"برا",bara:"بڑا",chota:"چھوٹا",naya:"نیا",purana:"پرانا",pehla:"پہلا",aakhri:"آخری",sath:"ساتھ",bina:"بنا",waja:"وجہ",tarah:"طرح",jaisa:"جیسا",aisa:"ایسا",waisa:"ویسا",mera:"میرا",tera:"تیرا",uska:"اس کا",hamara:"ہمارا",tumhara:"تمہارا",apna:"اپنا",khud:"خود",sirf:"صرف",bas:"بس",ab:"اب",zaroor:"ضرور",shayad:"شاید",bilkul:"بالکل"};
+function urduWord(t){const k=String(t||"").toLowerCase().replace(/[^a-z]/g,"");return URDU_WORDS[k]||null;}
 const SCRIPT_FONTS = { "Great Vibes": 1, Allura: 1, "Pinyon Script": 1, "Alex Brush": 1, "Dancing Script": 1, Sacramento: 1, Parisienne: 1, Caveat: 1, Kalam: 1, "Shadows Into Light": 1, Pacifico: 1 };
 const CONDENSED_FONTS = { Anton: 1, "Bebas Neue": 1, Oswald: 1, "Barlow Condensed": 1, "Archivo Black": 1, "Archivo Narrow": 1 };
 
@@ -514,6 +516,8 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
     return buildArabicLineEvents(W, H, grp, grpEnd, style, meta);
   const evs = [];
+  const lay = style.qLayers || {};
+  const L = { main: lay.main !== false, small: lay.small !== false, urdu: lay.urdu !== false };
   const qScale = style.sizeMul * (style.aspect === "16:9" ? 0.74 : 1);
   const topPx = W * (style.qt || 0.045) * qScale;
   const postPx0 = W * (style.qb || 0.036) * qScale;
@@ -547,6 +551,10 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
     preWords.splice(Math.min(1, preWords.length), 0, scriptWord);
     postWords.unshift(displaced);
   }
+  // v295 layers: small band ho to sirf Urdu lafz upar; urdu band ho to
+  // script lafz chhota Roman ban kar line mein rehta hai
+  preWords = preWords.filter((w) => L.small || (L.urdu && w === scriptWord));
+  if (!L.small) postWords = [];
   const smallFont = style.font3 || "Archivo";
   const smallWeight = style.weight3 || 800;
   // keyword size: width -> qkw, cap qk
@@ -585,32 +593,30 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   // positions
   const cyQ = clamp(style.posY == null ? 0.465 : style.posY, 0.25, 0.8) * H;
   const keyCap = keyPx * (style.qcap || 0.72);
-  const topCenterY = cyQ - keyCap / 2 - W * 0.058 * qScale - topPx * 0.36;
-  const postFirstCenterY = cyQ + keyCap / 2 + W * 0.052 * qScale;
+  const topCenterY = L.main ? cyQ - keyCap / 2 - W * 0.058 * qScale - topPx * 0.36 : cyQ - W * 0.05 * qScale;
+  const postFirstCenterY = L.main ? cyQ + keyCap / 2 + W * 0.052 * qScale : cyQ + W * 0.055 * qScale;
   // top line events (per word, apni size/font)
   if (preWords.length) {
     // top line layout: har lafz ki apni width (script bara, baaki chhote)
     const items = preWords.map((w) => {
-      const isScript = w === scriptWord;
-      return {
-        w,
-        px: isScript ? scriptPx : topPx,
-        font: isScript ? (style.font2 || "Great Vibes") : smallFont,
-        text: isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"),
-        width: estimateWidth(isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"), isScript ? scriptPx : topPx, isScript ? (style.font2 || "Great Vibes") : smallFont),
-      };
+      const isScript = w === scriptWord && L.urdu;
+      const uw = isScript ? urduWord(w.text) : null;
+      const px = isScript ? (uw ? scriptPx * 0.72 : scriptPx) : topPx;
+      const font = isScript ? (uw ? "Noto Nastaliq Urdu" : (style.font2 || "Great Vibes")) : smallFont;
+      const text = uw || (isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"));
+      return { w, px, font, text, width: estimateWidth(text, px, font) };
     });
     let total = items.reduce((a, it) => a + it.width, 0) + gapTop * Math.max(0, items.length - 1);
     let x = W / 2 - total / 2;
     items.forEach((it) => {
       const cx = x + it.width / 2;
       x += it.width + gapTop;
-      const isScript = it.w === scriptWord;
+      const isScript = it.w === scriptWord && L.urdu;
       const st = strokeFor(style, it.px, it.font);
       evs.push(makeEvent(W, {
         start: it.w.start, end: grpEnd,
         word: it.text, px: it.px, font: it.font, italic: false,
-        weight: isScript ? (style.sw || null) : smallWeight,
+        weight: isScript ? (urduWord(it.w.text) ? 500 : (style.sw || null)) : smallWeight,
         color: isScript ? accentQ : (style.color || "#ffffff"),
         x: cx, yCenter: topCenterY - (isScript ? scriptPx * 0.13 : 0),
         fadeMs: isScript ? 320 : 300,
@@ -618,8 +624,8 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
       }));
     });
   }
-  // keyword event
-  evs.push(makeEvent(W, {
+  // keyword event (v295 main layer)
+  if (L.main) evs.push(makeEvent(W, {
     start: words[kiQ].start, end: grpEnd,
     word: keyText, px: keyPx, font: style.font, italic: false,
     weight: style.weight, color: style.color || "#ffffff",

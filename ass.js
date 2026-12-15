@@ -157,7 +157,7 @@ function makeEvent(W, o) {
   if (o.blur) tags.push("\\blur" + r1(o.blur));
   tags.push("\\shad" + r1(o.shadow));
   if (o.shadow) tags.push("\\4c" + hexToAss(o.shadowColor || "#000000", o.shadowAlpha == null ? 0.55 : o.shadowAlpha));
-  return "Dialogue: 0," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + escAss(o.word);
+  return "Dialogue: " + (o.layer || 0) + "," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + escAss(o.word);
 }
 
 // Outline/shadow client ke mutabiq: stroke toggle / contrast / quran.
@@ -468,17 +468,37 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
         // karta hai (p519 par naapa: fs116 -> ink 31/77/82/65/55px).
         // Preview jaisa size chahiye to fontsize bara rakho.
         const fs = drawPx / 0.475;
+        const cxA = centers[ai] - m.shift;
+        const cyA = H * Math.max(0, Math.min(1, style.posY == null ? 0.5 : style.posY)) + fs * 0.07;
+        if (!gold) {
+          // v288 White: peeche naram gehra drop-shadow layer (kala
+          // glyph, blur, halka neeche) — ASS ka apna shadow sakht
+          // hota hai, ye layer usay soft perfect banati hai.
+          evs.push(makeEvent(W, {
+            start: s, end: e, layer: 0,
+            word: w.code,
+            px: fs,
+            font: "QCF2" + w.page, italic: false, weight: 400,
+            color: "#000000", alpha: 0.55,
+            x: cxA, yCenter: cyA + px * 0.045, fadeMs: 0,
+            outline: 0, blur: Math.max(2, px * 0.07),
+            shadow: 0,
+          }));
+        }
         evs.push(makeEvent(W, {
-          start: s, end: e,
+          start: s, end: e, layer: 1,
           word: w.code,
           px: fs,
           font: "QCF2" + w.page, italic: false, weight: 400,
+          // v288 White full white: saare lafz pure white, highlight
+          // bhi white (jump nahi). Sunehra waisa hi.
           color: gold && on ? "#FFD97A" : "#FFFFFF",
-          alpha: gold || on ? 1 : 0.75, // v286 White highlight sirf rang
+          alpha: 1,
           // ink center slot center par — advance center ka farq hatao
-          x: centers[ai] - m.shift, yCenter: H * Math.max(0, Math.min(1, style.posY == null ? 0.5 : style.posY)) + fs * 0.07, fadeMs: 0,
+          x: cxA, yCenter: cyA, fadeMs: 0,
           outline: 0, blur: 0,
-          shadow: Math.max(1, px * 0.035), shadowAlpha: 0.72,
+          shadow: gold ? Math.max(1, px * 0.035) : Math.max(1.5, px * 0.04),
+          shadowAlpha: gold ? 0.72 : 0.92,
         }));
       };
       emit(lineStart, Math.min(start, lineEnd), false);

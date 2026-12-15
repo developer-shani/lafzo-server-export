@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.2-railway"; // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.3-railway"; // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -285,10 +285,20 @@ function startQuranRender(job) {
   const meta = job.meta;
   job.status = "rendering"; job.progress = 0;
   const t0 = Date.now();
-  const duration = Math.min(MAX_DURATION_S, Math.max(1, +meta.duration || 0));
-  log("quran render start", job.id, "dur", duration, "groups", (meta.groups || []).length, "scenes", (meta.scenes || []).length);
+  let duration = Math.min(MAX_DURATION_S, Math.max(1, +meta.duration || 0));
   (async () => {
     try {
+      // v289 voice ke aakhri saans tak: asal audio lamba ho to video
+      // bhi utni hi lambi, voice beech mein cut nahi hogi
+      if (fs.existsSync(p.audio) && fs.statSync(p.audio).size > 1000) {
+        try {
+          const ap = await ffprobe(p.audio);
+          const ad = +(ap.format && ap.format.duration) || 0;
+          if (ad > duration) duration = Math.min(MAX_DURATION_S, ad);
+        } catch (e) {}
+      }
+      meta.duration = duration;
+      log("quran render start", job.id, "dur", duration, "groups", (meta.groups || []).length, "scenes", (meta.scenes || []).length);
       const fontsDir = await ensureV2Fonts(meta, p.dir);
       meta._v2FontsDir = fontsDir; /* v282 asal ink width ke liye */
       const built = buildAss(meta);
@@ -305,8 +315,13 @@ function startQuranRender(job) {
       if (!segs.length) throw new Error("segments nahi bane");
       const args = ["-y"];
       const filters = [];
+      // v289 beech mein mix/crossfade: har scene apne slot ke shuru se
+      // (input hamesha 0 se, end-part pehle kabhi nahi), pichla scene
+      // crossfade tak natural chalta rehta hai, naya us par ghulta hai
+      const minSeg = Math.min(...segs.map((x) => x.end - x.start));
+      const XF = segs.length > 1 ? Math.max(0.15, Math.min(0.6, minSeg * 0.5)) : 0;
       segs.forEach((seg, i) => {
-        const dur = (seg.end - seg.start).toFixed(3);
+        const dur = (seg.end - seg.start + (i < segs.length - 1 ? XF : 0)).toFixed(3);
         const sc = seg.sceneIndex >= 0 ? (meta.scenes || [])[seg.sceneIndex] : null;
         const file = sc ? scenePath(job.id, seg.sceneIndex, sc.ext) : null;
         if (sc && file && fs.existsSync(file)) {
@@ -322,9 +337,25 @@ function startQuranRender(job) {
       const hasAudio = fs.existsSync(p.audio) && fs.statSync(p.audio).size > 1000;
       if (hasAudio) args.push("-i", p.audio);
       else args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
-      filters.push(segs.map((_, i) => "[s" + i + "]").join("") + "concat=n=" + segs.length + ":v=1:a=0[cat]");
-      filters.push("[cat]ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : "") + ",fps=30,scale=in_range=pc:out_range=tv,format=yuv420p[v]");
-      filters.push("[" + audioIdx + ":a]aresample=48000,apad,atrim=0:" + duration.toFixed(3) + "[a]");
+      if (segs.length === 1) {
+        filters.push("[s0]null[cat]");
+      } else {
+        let prev = "[s0]";
+        for (let i = 1; i < segs.length; i++) {
+          const out = i === segs.length - 1 ? "[cat]" : "[x" + i + "]";
+          filters.push(prev + "[s" + i + "]xfade=transition=fade:duration=" + XF.toFixed(3) +
+            ":offset=" + segs[i].start.toFixed(3) + out);
+          prev = out;
+        }
+      }
+      // v289 voice end par black fade out (aakhri 0.8s, captions samet)
+      const fadeDur = Math.min(0.8, duration * 0.15);
+      const fadeSt = Math.max(0, duration - fadeDur);
+      filters.push("[cat]ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : "") +
+        ",fps=30,fade=t=out:st=" + fadeSt.toFixed(3) + ":d=" + fadeDur.toFixed(3) +
+        ",scale=in_range=pc:out_range=tv,format=yuv420p[v]");
+      filters.push("[" + audioIdx + ":a]aresample=48000,apad,atrim=0:" + duration.toFixed(3) +
+        ",afade=t=out:st=" + Math.max(0, duration - 0.15).toFixed(3) + ":d=0.15[a]");
       args.push("-filter_complex", filters.join(";"),
         "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-preset", X264_PRESET,

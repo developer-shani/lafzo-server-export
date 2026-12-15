@@ -409,7 +409,7 @@ function v2WordMetrics(meta, w, px) {
 // v282: line ayat par tootti hai (marker ayat ke saath), har ayat ke
 // andar barabar chunks max 5 — agli ayat ka lafz pehle kabhi nahi.
 function arabicChunks(words, perLine) {
-  perLine = Math.max(1, Math.min(7, Math.round(perLine || 5))); // v286 words option
+  perLine = Math.max(1, Math.min(10, Math.round(perLine || 5))); // v289 words 1-10
   const segs = []; let seg = [];
   words.forEach((w, i) => { seg.push(i); if (w.endMark) { segs.push(seg); seg = []; } });
   if (seg.length) segs.push(seg);
@@ -448,7 +448,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       return { gap, ms, widths, total };
     };
     let lay = layout();
-    while (px > 36 && lay.total > W * 0.86) { px -= 2; lay = layout(); }
+    while (px > 24 && lay.total > W * 0.86) { px -= 2; lay = layout(); } // v289 10 lafz fit
     const centers = [];
     let x = (W + lay.total) / 2;
     line.forEach((w, i) => { x -= lay.widths[i]; centers.push(x + lay.widths[i] / 2); x -= lay.gap; });

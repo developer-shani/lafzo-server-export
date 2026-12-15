@@ -26,6 +26,8 @@ RUN mkdir -p /usr/share/fonts/truetype/lafzo && cd /usr/share/fonts/truetype/laf
     "ofl/barlowcondensed BarlowCondensed-Regular.ttf" \
     "ofl/barlowcondensed BarlowCondensed-Bold.ttf" \
     "ofl/cinzel Cinzel[wght].ttf" \
+    "ofl/cormorantgaramond CormorantGaramond[wght].ttf" \
+    "ofl/cormorantgaramond CormorantGaramond-Italic[wght].ttf" \
     "ofl/titanone TitanOne-Regular.ttf" \
     "ofl/playfairdisplay PlayfairDisplay[wght].ttf" \
     "ofl/playfairdisplay PlayfairDisplay-Italic[wght].ttf" \

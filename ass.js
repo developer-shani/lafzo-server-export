@@ -304,7 +304,7 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
 
 
 // v265 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
-// center fixed 54%, White default (pure white + white glow) ya Sunehra, King Fahad Complex V2 glyph font
+// full center 50% (horizontal+vertical), White default (pure white + white glow) ya Sunehra, King Fahad Complex V2 glyph font
 // (code_v2 + page lazmi; bina code error, fallback nahi). Huge
 // keyword / chhote supporting wala layout Arabic mein NAHI.
 function buildArabicLineEvents(W, H, grp, grpEnd, style) {
@@ -340,7 +340,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
           font: "QCF2" + lw.page, italic: false, weight: 400,
           color: style.arColor === "gold" ? (i === ai ? "#F4C96A" : "#F2E9D8") : "#FFFFFF",
           alpha: style.arColor === "gold" && lw.start > segStart ? 0.75 : 1,
-          x: centers[i], yCenter: H * 0.54, fadeMs: 0,
+          x: centers[i], yCenter: H * 0.5, /* v273 full center */ fadeMs: 0,
           outline: i === ai && style.arColor !== "gold" ? 2.2 : 0,
           outlineColor: "#FFFFFF", outlineAlpha: 0.55,
           blur: i === ai && style.arColor !== "gold" ? 3 : 0,
@@ -531,7 +531,7 @@ function buildAss(meta) {
     if (!o || !o.text) return;
     events.push(makeEvent(W, {
       start: 0, end: Math.max(1, +meta.duration || 3600), word: String(o.text).slice(0, 80),
-      px: Math.max(14, +o.size || 30), font: o.font || "Archivo", weight: 700,
+      px: Math.max(14, +o.size || 30), font: o.font || "Archivo", weight: o.weight || 700, italic: !!o.italic,
       color: o.color || "#ffffff", alpha: o.opacity == null ? 0.92 : Math.max(0, Math.min(1, +o.opacity)),
       x: W / 2, yCenter: Math.max(20, Math.min(H - 20, +o.y || 96)), fadeMs: 0, outline: 0, shadow: 2,
     }));

@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.3.6-railway"; // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.3.7-railway"; // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -147,6 +147,7 @@ function startRender(job) {
     try {
       // 1. Arabic V2 fonts + ASS banao (Studio export par bhi)
       const fontsDir = await ensureV2Fonts(meta, jobDir(job.id));
+      meta._v2FontsDir = fontsDir; /* v282 asal ink width ke liye */
       const built = buildAss(meta);
       fs.writeFileSync(p.ass, built.ass);
       const W = built.width, H = built.height;
@@ -289,6 +290,7 @@ function startQuranRender(job) {
   (async () => {
     try {
       const fontsDir = await ensureV2Fonts(meta, p.dir);
+      meta._v2FontsDir = fontsDir; /* v282 asal ink width ke liye */
       const built = buildAss(meta);
       fs.writeFileSync(p.ass, built.ass);
       const W = 1080, H = 1920;

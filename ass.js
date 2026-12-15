@@ -9,6 +9,8 @@
 "use strict";
 
 const { mapFont } = require("./fonts");
+const fs = require("fs");
+const path = require("path");
 
 const CONNECTORS = { jo: 1, keh: 1, ke: 1, aur: 1, albatta: 1, par: 1, mein: 1, hai: 1, hain: 1, to: 1, ka: 1, ki: 1, ne: 1, se: 1, bhi: 1, hi: 1, or: 1, phir: 1, jab: 1, tab: 1, agar: 1, magar: 1, lekin: 1, ek: 1, is: 1, us: 1, ye: 1, wo: 1, liye: 1, allah: 1 };
 const VERB_NEXT = { kar: 1, kare: 1, rakha: 1, rakho: 1, hai: 1, ho: 1, tha: 1, thi: 1, gaya: 1, gayi: 1, deta: 1, deti: 1, liya: 1, diya: 1, raha: 1, rahi: 1 };
@@ -303,58 +305,185 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
 }
 
 
+// v282: V2 glyph ki asal ink width font file se naapo. Pehle width
+// andazay se thi (asal ink se takreeban aadhi) — lafz ek doosre par
+// charhte thay. Minimal TTF parser: cmap + hmtx + glyf bbox.
+const _v2FontCache = {};
+function v2Font(file) {
+  if (_v2FontCache[file]) return _v2FontCache[file];
+  const b = fs.readFileSync(file);
+  const u16 = (o) => b.readUInt16BE(o), i16 = (o) => b.readInt16BE(o);
+  const u32 = (o) => b.readUInt32BE(o);
+  const tables = {};
+  const n = u16(4);
+  for (let i = 0; i < n; i++) {
+    const o = 12 + i * 16;
+    tables[b.toString("ascii", o, o + 4)] = { off: u32(o + 8), len: u32(o + 12) };
+  }
+  const upem = u16(tables.head.off + 18);
+  const locFmt = i16(tables.head.off + 50);
+  const numGlyphs = u16(tables.maxp.off + 4);
+  const numH = u16(tables.hhea.off + 34);
+  // cmap: unicode subtable (format 12 pehle, warna 4)
+  let cmapOff = 0, cmapFmt = 0;
+  const nSub = u16(tables.cmap.off + 2);
+  for (let i = 0; i < nSub; i++) {
+    const o = tables.cmap.off + 4 + i * 8;
+    const sub = tables.cmap.off + u32(o + 4);
+    const fmt = u16(sub);
+    if (fmt === 12) { cmapOff = sub; cmapFmt = 12; break; }
+    if (fmt === 4 && !cmapOff) { cmapOff = sub; cmapFmt = 4; }
+  }
+  function glyphId(cp) {
+    if (cmapFmt === 12) {
+      const ng = u32(cmapOff + 12);
+      let lo = 0, hi = ng - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1, o = cmapOff + 16 + mid * 12;
+        const a = u32(o), z = u32(o + 4);
+        if (cp < a) hi = mid - 1;
+        else if (cp > z) lo = mid + 1;
+        else return u32(o + 8) + (cp - a);
+      }
+      return 0;
+    }
+    if (cmapFmt === 4 && cp <= 0xffff) {
+      const segX2 = u16(cmapOff + 6), seg = segX2 / 2;
+      const endOff = cmapOff + 14, startOff = endOff + segX2 + 2;
+      const deltaOff = startOff + segX2, rangeOff = deltaOff + segX2;
+      for (let i = 0; i < seg; i++) {
+        if (cp <= u16(endOff + i * 2)) {
+          const start = u16(startOff + i * 2);
+          if (cp < start) return 0;
+          const ro = u16(rangeOff + i * 2);
+          if (!ro) return (cp + i16(deltaOff + i * 2)) & 0xffff;
+          const go = rangeOff + i * 2 + ro + (cp - start) * 2;
+          const gid = u16(go);
+          return gid ? (gid + i16(deltaOff + i * 2)) & 0xffff : 0;
+        }
+      }
+    }
+    return 0;
+  }
+  function glyphOff(gid) {
+    if (gid >= numGlyphs) return 0;
+    return locFmt === 0 ? u16(tables.loca.off + gid * 2) * 2 : u32(tables.loca.off + gid * 4);
+  }
+  const font = {
+    metrics(code, px) {
+      // code_v2 aam taur par ek glyph hai; zyada hon to jod do
+      let adv = 0, xMin = Infinity, xMax = -Infinity, pen = 0;
+      for (const ch of String(code)) {
+        const gid = glyphId(ch.codePointAt(0));
+        const a = u16(tables.hmtx.off + Math.min(gid, numH - 1) * 4);
+        const go = glyphOff(gid), go2 = glyphOff(gid + 1);
+        if (go2 > go) {
+          const gx0 = i16(tables.glyf.off + go + 2), gx1 = i16(tables.glyf.off + go + 6);
+          xMin = Math.min(xMin, pen + gx0); xMax = Math.max(xMax, pen + gx1);
+        }
+        pen += a; adv = pen;
+      }
+      const sc = px / upem;
+      if (!isFinite(xMin)) { xMin = 0; xMax = adv; }
+      return {
+        ink: (xMax - xMin) * sc,
+        adv: adv * sc,
+        // ASS center (advance center) se ink center ka farq
+        shift: ((xMin + xMax) / 2 - adv / 2) * sc,
+      };
+    },
+  };
+  _v2FontCache[file] = font;
+  return font;
+}
+function v2WordMetrics(meta, w, px) {
+  try {
+    if (meta && meta._v2FontsDir) {
+      const f = path.join(meta._v2FontsDir, "p" + w.page + ".ttf");
+      if (fs.existsSync(f)) return v2Font(f).metrics(w.code, px);
+    }
+  } catch (e) { /* neeche conservative estimate */ }
+  const est = estimateWidth(w.text, px, "UthmanicHafs") * 0.8;
+  return { ink: est, adv: est, shift: 0 };
+}
+// v282: line ayat par tootti hai (marker ayat ke saath), har ayat ke
+// andar barabar chunks max 5 — agli ayat ka lafz pehle kabhi nahi.
+function arabicChunks(words) {
+  const segs = []; let seg = [];
+  words.forEach((w, i) => { seg.push(i); if (w.endMark) { segs.push(seg); seg = []; } });
+  if (seg.length) segs.push(seg);
+  const chunks = [];
+  segs.forEach((sg) => {
+    const nc = Math.ceil(sg.length / 5), bs = Math.floor(sg.length / nc), rm = sg.length % nc;
+    let at = 0;
+    for (let c = 0; c < nc; c++) { const sz = bs + (c < rm ? 1 : 0); chunks.push(sg.slice(at, at + sz)); at += sz; }
+  });
+  return chunks;
+}
+
 // v265 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
-// full center 50% (horizontal+vertical), White default (pure white + white glow) ya Sunehra, King Fahad Complex V2 glyph font
-// (code_v2 + page lazmi; bina code error, fallback nahi). Huge
-// keyword / chhote supporting wala layout Arabic mein NAHI.
-function buildArabicLineEvents(W, H, grp, grpEnd, style) {
+// full center 50% (horizontal+vertical), White default ya Sunehra,
+// King Fahad Complex V2 glyph font (code_v2 + page lazmi).
+// v282: asal ink width, gap bara (overlap khatam), line ayat par
+// tootti hai, aane wala lafz/marker pehle show nahi hota.
+function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
   const evs = [];
   const words = grp.words;
-  // v272: sirf King Fahad Complex V2 — code/page missing ho to error,
-  // UthmanicHafs unicode fallback kabhi nahi.
   if (words.some((w) => !w.code || !w.page))
     throw new Error("King Fahad Complex V2 glyph nahi mila — dobara Analyze karo");
-  const per = 5;
-  for (let cs = 0; cs < words.length; cs += per) {
-    const line = words.slice(cs, cs + per);
-    let px = 124; // v274 Arabic scale kam, full center, line ~60% width
-    const measure = () => line.reduce((a, w) => a + estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.38 : 0.55), 0) + px * 0.04 * Math.max(0, line.length - 1);
-    while (px > 42 && measure() > W * 0.64) px -= 2; // v274 scale kam safe margins
-    const gap = px * 0.04; /* v266 tight */
-    const widths = line.map((w) => estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.38 : 0.55));
-    const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
-    // RTL centers: pehla lafz daayein
+  const eff = words.map((w, i) => (w.endMark && i > 0 ? Math.max(w.start, words[i - 1].end) : w.start));
+  const chunks = arabicChunks(words);
+  chunks.forEach((chunk, ci) => {
+    const line = chunk.map((i) => words[i]);
+    let px = 116;
+    const layout = () => {
+      const gap = px * 0.10;
+      const ms = line.map((w) => v2WordMetrics(meta, w, px));
+      // slot highlight (1.06x) समेत reserve
+      const widths = ms.map((m) => Math.max(m.ink, m.adv));
+      const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
+      return { gap, ms, widths, total };
+    };
+    let lay = layout();
+    while (px > 42 && lay.total > W * 0.60) { px -= 2; lay = layout(); }
     const centers = [];
-    let x = (W + total) / 2;
-    line.forEach((w, i) => { x -= widths[i]; centers.push(x + widths[i] / 2); x -= gap; });
-    const lineEnd = cs + per < words.length ? words[cs + per].start : grpEnd;
+    let x = (W + lay.total) / 2;
+    line.forEach((w, i) => { x -= lay.widths[i]; centers.push(x + lay.widths[i] / 2); x -= lay.gap; });
+    const nextChunk = chunks[ci + 1];
+    const lineEnd = nextChunk ? eff[nextChunk[0]] : grpEnd;
     line.forEach((w, ai) => {
-      const segStart = w.start;
-      const segEnd = ai + 1 < line.length ? line[ai + 1].start : lineEnd;
-      if (segEnd <= segStart) return;
-      line.forEach((lw, i) => {
+      const start = eff[chunk[ai]];
+      if (lineEnd <= start) return;
+      const activeEnd = ai + 1 < line.length ? eff[chunk[ai + 1]] : lineEnd;
+      const gold = style.arColor === "gold";
+      const emit = (s, e, on) => {
+        if (e <= s) return;
+        const drawPx = on && !gold ? px * 1.06 : px;
+        const m = v2WordMetrics(meta, w, drawPx);
         evs.push(makeEvent(W, {
-          start: segStart, end: segEnd,
-          word: lw.code,
-          px: i === ai && style.arColor !== "gold" ? px * 1.06 : px,
-          font: "QCF2" + lw.page, italic: false, weight: 400,
-          color: style.arColor === "gold" ? (i === ai ? "#FFD97A" : "#FFFFFF") : "#FFFFFF",
-          alpha: style.arColor === "gold" && lw.start > segStart ? 0.75 : 1,
-          x: centers[i], yCenter: H * 0.5, /* v273 full center */ fadeMs: 0,
-          /* v276: glow/blur khatam, crisp white + halka gehra shadow */
+          start: s, end: e,
+          word: w.code,
+          px: drawPx,
+          font: "QCF2" + w.page, italic: false, weight: 400,
+          color: gold && on ? "#FFD97A" : "#FFFFFF",
+          alpha: 1,
+          // ink center slot center par — advance center ka farq hatao
+          x: centers[ai] - m.shift, yCenter: H * 0.5, fadeMs: 0,
           outline: 0, blur: 0,
           shadow: Math.max(1, px * 0.035), shadowAlpha: 0.72,
         }));
-      });
+      };
+      emit(start, Math.min(activeEnd, lineEnd), true);
+      emit(Math.max(start, activeEnd), lineEnd, false);
     });
-  }
+  });
   return evs;
 }
 
-function buildQuranEvents(W, H, grp, grpEnd, style, gi) {
+function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   const words = grp.words;
   if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
-    return buildArabicLineEvents(W, H, grp, grpEnd, style);
+    return buildArabicLineEvents(W, H, grp, grpEnd, style, meta);
   const evs = [];
   const qScale = style.sizeMul * (style.aspect === "16:9" ? 0.74 : 1);
   const topPx = W * (style.qt || 0.045) * qScale;
@@ -527,7 +656,7 @@ function buildAss(meta) {
     let evs = [];
     if (style.layout === "stacked") evs = buildStackedEvents(W, H, grp, grpEnd, style, base);
     else if (style.layout === "twoline") evs = buildTwolineEvents(W, H, grp, grpEnd, style, base);
-    else if (style.layout === "quran") evs = buildQuranEvents(W, H, grp, grpEnd, style, gi);
+    else if (style.layout === "quran") evs = buildQuranEvents(W, H, grp, grpEnd, style, gi, meta);
     else evs = buildPhraseEvents(W, H, grp, grpEnd, style, base); // phrase + duo
     events.push(...evs);
   });

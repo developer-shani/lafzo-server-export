@@ -408,13 +408,14 @@ function v2WordMetrics(meta, w, px) {
 }
 // v282: line ayat par tootti hai (marker ayat ke saath), har ayat ke
 // andar barabar chunks max 5 — agli ayat ka lafz pehle kabhi nahi.
-function arabicChunks(words) {
+function arabicChunks(words, perLine) {
+  perLine = Math.max(1, Math.min(7, Math.round(perLine || 5))); // v286 words option
   const segs = []; let seg = [];
   words.forEach((w, i) => { seg.push(i); if (w.endMark) { segs.push(seg); seg = []; } });
   if (seg.length) segs.push(seg);
   const chunks = [];
   segs.forEach((sg) => {
-    const nc = Math.ceil(sg.length / 5), bs = Math.floor(sg.length / nc), rm = sg.length % nc;
+    const nc = Math.ceil(sg.length / perLine), bs = Math.floor(sg.length / nc), rm = sg.length % nc;
     let at = 0;
     for (let c = 0; c < nc; c++) { const sz = bs + (c < rm ? 1 : 0); chunks.push(sg.slice(at, at + sz)); at += sz; }
   });
@@ -433,7 +434,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
   if (words.some((w) => !w.code || !w.page))
     throw new Error("King Fahad Complex V2 glyph nahi mila — dobara Analyze karo");
   const eff = words.map((w, i) => (w.endMark && i > 0 ? Math.max(w.start, words[i - 1].end) : w.start));
-  const chunks = arabicChunks(words);
+  const chunks = arabicChunks(words, style.wordsPerLine); // v286
   chunks.forEach((chunk, ci) => {
     const line = chunk.map((i) => words[i]);
     let px = 92 * (Math.max(0.5, Math.min(1.5, style.sizeMul || 0.78)) / 0.78); // v285 default scale kam + size slider
@@ -442,7 +443,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       const ms = line.map((w) => v2WordMetrics(meta, w, px));
       // v285: slot font ki asal ADVANCE width par (preview jaisa).
       // Pehle ink*0.62 tha — cloud text preview se aadha chhota aata tha.
-      const widths = ms.map((m) => m.adv * 1.06);
+      const widths = ms.map((m) => m.adv); // v286 highlight size wahi
       const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
       return { gap, ms, widths, total };
     };
@@ -461,7 +462,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       const gold = style.arColor === "gold";
       const emit = (s, e, on) => {
         if (e <= s) return;
-        const drawPx = on && !gold ? px * 1.06 : px;
+        const drawPx = px; // v286 highlight sirf rang, bara/upar jump nahi
         const m = v2WordMetrics(meta, w, drawPx);
         // v285: libass V2 glyph ko ASS fontsize ke ~0.475 guna render
         // karta hai (p519 par naapa: fs116 -> ink 31/77/82/65/55px).
@@ -473,7 +474,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           px: fs,
           font: "QCF2" + w.page, italic: false, weight: 400,
           color: gold && on ? "#FFD97A" : "#FFFFFF",
-          alpha: 1,
+          alpha: gold || on ? 1 : 0.75, // v286 White highlight sirf rang
           // ink center slot center par — advance center ka farq hatao
           x: centers[ai] - m.shift, yCenter: H * Math.max(0, Math.min(1, style.posY == null ? 0.5 : style.posY)) + fs * 0.07, fadeMs: 0,
           outline: 0, blur: 0,

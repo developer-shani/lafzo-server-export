@@ -313,10 +313,10 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
   for (let cs = 0; cs < words.length; cs += per) {
     const line = words.slice(cs, cs + per);
     let px = 175; // v265 bara size
-    const measure = () => line.reduce((a, w) => a + estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.88 : 1), 0) + px * 0.08 * Math.max(0, line.length - 1);
+    const measure = () => line.reduce((a, w) => a + estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.62 : 0.9), 0) + px * 0.04 * Math.max(0, line.length - 1);
     while (px > 48 && measure() > W * 0.98) px -= 2;
-    const gap = px * 0.08;
-    const widths = line.map((w) => estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.88 : 1));
+    const gap = px * 0.04; /* v266 tight */
+    const widths = line.map((w) => estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.62 : 0.9));
     const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
     // RTL centers: pehla lafz daayein
     const centers = [];

@@ -338,13 +338,12 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
           word: lw.code,
           px: i === ai && style.arColor !== "gold" ? px * 1.06 : px,
           font: "QCF2" + lw.page, italic: false, weight: 400,
-          color: style.arColor === "gold" ? (i === ai ? "#F4C96A" : "#F2E9D8") : "#FFFFFF",
+          color: style.arColor === "gold" ? (i === ai ? "#FFD97A" : "#FFFFFF") : "#FFFFFF",
           alpha: style.arColor === "gold" && lw.start > segStart ? 0.75 : 1,
           x: centers[i], yCenter: H * 0.5, /* v273 full center */ fadeMs: 0,
-          outline: i === ai && style.arColor !== "gold" ? 2.2 : 0,
-          outlineColor: "#FFFFFF", outlineAlpha: 0.55,
-          blur: i === ai && style.arColor !== "gold" ? 3 : 0,
-          shadow: i === ai && style.arColor !== "gold" ? 0 : Math.max(1, px * 0.045),
+          /* v276: glow/blur khatam, crisp white + halka gehra shadow */
+          outline: 0, blur: 0,
+          shadow: Math.max(1, px * 0.035), shadowAlpha: 0.72,
         }));
       });
     });

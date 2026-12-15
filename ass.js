@@ -305,11 +305,15 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
 
 // v265 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
 // center fixed 54%, White default (pure white + white glow) ya Sunehra, King Fahad Complex V2 glyph font
-// (code_v2 + page; bina code ke UthmanicHafs unicode). Huge
+// (code_v2 + page lazmi; bina code error, fallback nahi). Huge
 // keyword / chhote supporting wala layout Arabic mein NAHI.
 function buildArabicLineEvents(W, H, grp, grpEnd, style) {
   const evs = [];
   const words = grp.words;
+  // v272: sirf King Fahad Complex V2 — code/page missing ho to error,
+  // UthmanicHafs unicode fallback kabhi nahi.
+  if (words.some((w) => !w.code || !w.page))
+    throw new Error("King Fahad Complex V2 glyph nahi mila — dobara Analyze karo");
   const per = 5;
   for (let cs = 0; cs < words.length; cs += per) {
     const line = words.slice(cs, cs + per);
@@ -331,9 +335,9 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
       line.forEach((lw, i) => {
         evs.push(makeEvent(W, {
           start: segStart, end: segEnd,
-          word: lw.code ? lw.code : String(lw.text).replace(/[.,!?;:"'\u060C\u06D4\u061F\u2026()[\]{}]/g, ""),
+          word: lw.code,
           px: i === ai && style.arColor !== "gold" ? px * 1.06 : px,
-          font: lw.code && lw.page ? "QCF2" + lw.page : "UthmanicHafs", italic: false, weight: 400,
+          font: "QCF2" + lw.page, italic: false, weight: 400,
           color: style.arColor === "gold" ? (i === ai ? "#F4C96A" : "#F2E9D8") : "#FFFFFF",
           alpha: style.arColor === "gold" && lw.start > segStart ? 0.75 : 1,
           x: centers[i], yCenter: H * 0.54, fadeMs: 0,

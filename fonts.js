@@ -35,6 +35,7 @@ const FONT_MAP = {
   "Plus Jakarta Sans": "Plus Jakarta Sans",
   "Noto Nastaliq Urdu": "Noto Nastaliq Urdu",
   "Noto Naskh Arabic": "Noto Naskh Arabic",
+  "UthmanicHafs": "KFGQPC HAFS Uthmanic Script",
   "Amiri": "Amiri", "Amiri Quran": "Amiri Quran", "Scheherazade New": "Scheherazade New",
   "Gulzar": "Gulzar", "Aref Ruqaa": "Aref Ruqaa", "Reem Kufi": "Reem Kufi",
   "El Messiri": "El Messiri", "Markazi Text": "Markazi Text", "Lateef": "Lateef",

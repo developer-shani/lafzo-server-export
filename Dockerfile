@@ -80,6 +80,7 @@ RUN mkdir -p /usr/share/fonts/truetype/lafzo && cd /usr/share/fonts/truetype/laf
     url=$(echo "$2" | sed 's/\[/%5B/g; s/\]/%5D/g'); \
     curl -sfL --max-time 30 -o "$2" "https://raw.githubusercontent.com/google/fonts/main/$1/$url" || echo "FONT MISS: $2"; \
   done; \
+  curl -sfL --max-time 30 -o "UthmanicHafs1Ver18.ttf" "https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.ttf" || echo "FONT MISS: UthmanicHafs"; \
   fc-cache -f >/dev/null 2>&1; \
   fc-list | grep -ci "lafzo" || true
 

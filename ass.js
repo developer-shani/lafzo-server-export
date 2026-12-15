@@ -62,7 +62,12 @@ function charFactor(font, ch) {
 }
 function estimateWidth(text, px, font) {
   let w = 0;
-  for (const ch of String(text)) w += charFactor(font, ch) * px;
+  for (const ch of String(text)) {
+    const cp = ch.codePointAt(0);
+    if (cp >= 0x064b && cp <= 0x065f || cp === 0x0670 || cp >= 0x06d6 && cp <= 0x06ed) continue; // tashkeel
+    if (cp >= 0x0600 && cp <= 0x06ff) { w += 0.46 * px; continue; }
+    w += charFactor(font, ch) * px;
+  }
   return w * 1.06;
 }
 
@@ -296,9 +301,52 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
   return evs;
 }
 
-function buildQuranEvents(W, H, grp, grpEnd, style, gi) {
+
+// v262 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
+// center fixed 54%, bola jane wala lafz sunehra, Madinah font. Huge
+// keyword / chhote supporting wala layout Arabic mein NAHI.
+function buildArabicLineEvents(W, H, grp, grpEnd, style) {
   const evs = [];
   const words = grp.words;
+  const per = 5;
+  for (let cs = 0; cs < words.length; cs += per) {
+    const line = words.slice(cs, cs + per);
+    let px = 96;
+    const measure = () => line.reduce((a, w) => a + estimateWidth(w.text, px, "UthmanicHafs"), 0) + px * 0.35 * Math.max(0, line.length - 1);
+    while (px > 40 && measure() > W * 0.92) px -= 2;
+    const gap = px * 0.35;
+    const widths = line.map((w) => estimateWidth(w.text, px, "UthmanicHafs"));
+    const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
+    // RTL centers: pehla lafz daayein
+    const centers = [];
+    let x = (W + total) / 2;
+    line.forEach((w, i) => { x -= widths[i]; centers.push(x + widths[i] / 2); x -= gap; });
+    const lineEnd = cs + per < words.length ? words[cs + per].start : grpEnd;
+    line.forEach((w, ai) => {
+      const segStart = w.start;
+      const segEnd = ai + 1 < line.length ? line[ai + 1].start : lineEnd;
+      if (segEnd <= segStart) return;
+      line.forEach((lw, i) => {
+        evs.push(makeEvent(W, {
+          start: segStart, end: segEnd,
+          word: String(lw.text).replace(/[.,!?;:"'\u060C\u06D4\u061F\u2026()[\]{}]/g, ""),
+          px, font: "UthmanicHafs", italic: false, weight: 400,
+          color: i === ai ? "#F4C96A" : "#F2E9D8",
+          alpha: lw.start > segStart ? 0.75 : 1,
+          x: centers[i], yCenter: H * 0.54, fadeMs: 0,
+          outline: 0, shadow: Math.max(1, px * 0.045),
+        }));
+      });
+    });
+  }
+  return evs;
+}
+
+function buildQuranEvents(W, H, grp, grpEnd, style, gi) {
+  const words = grp.words;
+  if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
+    return buildArabicLineEvents(W, H, grp, grpEnd, style);
+  const evs = [];
   const qScale = style.sizeMul * (style.aspect === "16:9" ? 0.74 : 1);
   const topPx = W * (style.qt || 0.045) * qScale;
   const postPx0 = W * (style.qb || 0.036) * qScale;

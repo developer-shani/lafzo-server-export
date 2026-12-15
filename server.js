@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.2.0-railway"; // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.3.0-railway"; // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -250,6 +250,29 @@ function quranPaths(id) {
 function scenePath(id, i, ext) { return path.join(jobDir(id), "scene-" + i + "." + ext); }
 const SCENE_EXTS = { mp4: 1, mov: 1, webm: 1, m4v: 1, jpg: 1, jpeg: 1, png: 1, webp: 1 };
 
+
+// v265: King Fahad Complex V2 per-page glyph fonts job dir mein download.
+// Font na mile to render rukega — fallback font par Arabic video nahi.
+async function ensureV2Fonts(meta, dir) {
+  const pages = new Set();
+  const collect = (ws) => (ws || []).forEach((w) => { if (w && w.code && w.page) pages.add(+w.page); });
+  collect(meta.words);
+  (meta.groups || []).forEach((g) => collect(g.words));
+  if (!pages.size) return null;
+  const fontsDir = path.join(dir, "fonts");
+  fs.mkdirSync(fontsDir, { recursive: true });
+  for (const pg of pages) {
+    const dest = path.join(fontsDir, "p" + pg + ".ttf");
+    if (fs.existsSync(dest) && fs.statSync(dest).size > 10000) continue;
+    const r = await fetch("https://verses.quran.foundation/fonts/quran/hafs/v2/ttf/p" + pg + ".ttf");
+    if (!r.ok) throw new Error("King Fahad Complex V2 font download nahi hua (page " + pg + ", HTTP " + r.status + ")");
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 10000) throw new Error("King Fahad Complex V2 font kharab aaya (page " + pg + ")");
+    fs.writeFileSync(dest, buf);
+  }
+  return fontsDir;
+}
+
 function startQuranRender(job) {
   const p = quranPaths(job.id);
   const meta = job.meta;
@@ -259,6 +282,7 @@ function startQuranRender(job) {
   log("quran render start", job.id, "dur", duration, "groups", (meta.groups || []).length, "scenes", (meta.scenes || []).length);
   (async () => {
     try {
+      const fontsDir = await ensureV2Fonts(meta, p.dir);
       const built = buildAss(meta);
       fs.writeFileSync(p.ass, built.ass);
       const W = 1080, H = 1920;
@@ -291,7 +315,7 @@ function startQuranRender(job) {
       if (hasAudio) args.push("-i", p.audio);
       else args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
       filters.push(segs.map((_, i) => "[s" + i + "]").join("") + "concat=n=" + segs.length + ":v=1:a=0[cat]");
-      filters.push("[cat]ass=" + escapeFilterPath(p.ass) + ",fps=30,scale=in_range=pc:out_range=tv,format=yuv420p[v]");
+      filters.push("[cat]ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : "") + ",fps=30,scale=in_range=pc:out_range=tv,format=yuv420p[v]");
       filters.push("[" + audioIdx + ":a]aresample=48000,apad,atrim=0:" + duration.toFixed(3) + "[a]");
       args.push("-filter_complex", filters.join(";"),
         "-map", "[v]", "-map", "[a]",

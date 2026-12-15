@@ -90,6 +90,7 @@ const FALLBACK_FONT = "DejaVu Sans";
 
 function mapFont(name) {
   if (!name) return FALLBACK_FONT;
+  if (/^QCF2\d+$/.test(name)) return name; // King Fahad Complex V2 per-page glyph font
   return FONT_MAP[name] || FALLBACK_FONT;
 }
 

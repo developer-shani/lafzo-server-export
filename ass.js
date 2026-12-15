@@ -302,8 +302,9 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
 }
 
 
-// v262 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
-// center fixed 54%, bola jane wala lafz sunehra, Madinah font. Huge
+// v265 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
+// center fixed 54%, sunehra highlight, King Fahad Complex V2 glyph font
+// (code_v2 + page; bina code ke UthmanicHafs unicode). Huge
 // keyword / chhote supporting wala layout Arabic mein NAHI.
 function buildArabicLineEvents(W, H, grp, grpEnd, style) {
   const evs = [];
@@ -311,11 +312,11 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
   const per = 5;
   for (let cs = 0; cs < words.length; cs += per) {
     const line = words.slice(cs, cs + per);
-    let px = 96;
-    const measure = () => line.reduce((a, w) => a + estimateWidth(w.text, px, "UthmanicHafs"), 0) + px * 0.35 * Math.max(0, line.length - 1);
-    while (px > 40 && measure() > W * 0.92) px -= 2;
-    const gap = px * 0.35;
-    const widths = line.map((w) => estimateWidth(w.text, px, "UthmanicHafs"));
+    let px = 175; // v265 bara size
+    const measure = () => line.reduce((a, w) => a + estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.88 : 1), 0) + px * 0.08 * Math.max(0, line.length - 1);
+    while (px > 48 && measure() > W * 0.98) px -= 2;
+    const gap = px * 0.08;
+    const widths = line.map((w) => estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.88 : 1));
     const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
     // RTL centers: pehla lafz daayein
     const centers = [];
@@ -329,8 +330,8 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
       line.forEach((lw, i) => {
         evs.push(makeEvent(W, {
           start: segStart, end: segEnd,
-          word: String(lw.text).replace(/[.,!?;:"'\u060C\u06D4\u061F\u2026()[\]{}]/g, ""),
-          px, font: "UthmanicHafs", italic: false, weight: 400,
+          word: lw.code ? lw.code : String(lw.text).replace(/[.,!?;:"'\u060C\u06D4\u061F\u2026()[\]{}]/g, ""),
+          px, font: lw.code && lw.page ? "QCF2" + lw.page : "UthmanicHafs", italic: false, weight: 400,
           color: i === ai ? "#F4C96A" : "#F2E9D8",
           alpha: lw.start > segStart ? 0.75 : 1,
           x: centers[i], yCenter: H * 0.54, fadeMs: 0,

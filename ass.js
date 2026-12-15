@@ -151,9 +151,10 @@ function makeEvent(W, o) {
   tags.push("\\1c" + hexToAss(o.color, o.alpha == null ? 1 : o.alpha));
   const r1 = (x) => Math.round((x || 0) * 10) / 10;
   tags.push("\\bord" + r1(o.outline));
-  if (o.outline) tags.push("\\3c" + hexToAss("#000000", o.outlineAlpha == null ? 0.72 : o.outlineAlpha));
+  if (o.outline) tags.push("\\3c" + hexToAss(o.outlineColor || "#000000", o.outlineAlpha == null ? 0.72 : o.outlineAlpha));
+  if (o.blur) tags.push("\\blur" + r1(o.blur));
   tags.push("\\shad" + r1(o.shadow));
-  if (o.shadow) tags.push("\\4c" + hexToAss("#000000", 0.55));
+  if (o.shadow) tags.push("\\4c" + hexToAss(o.shadowColor || "#000000", o.shadowAlpha == null ? 0.55 : o.shadowAlpha));
   return "Dialogue: 0," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + escAss(o.word);
 }
 
@@ -303,7 +304,7 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
 
 
 // v265 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
-// center fixed 54%, sunehra highlight, King Fahad Complex V2 glyph font
+// center fixed 54%, White default (pure white + white glow) ya Sunehra, King Fahad Complex V2 glyph font
 // (code_v2 + page; bina code ke UthmanicHafs unicode). Huge
 // keyword / chhote supporting wala layout Arabic mein NAHI.
 function buildArabicLineEvents(W, H, grp, grpEnd, style) {
@@ -314,7 +315,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
     const line = words.slice(cs, cs + per);
     let px = 152; // v269 phone 9:16 best Arabic size, line ~70-75% width
     const measure = () => line.reduce((a, w) => a + estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.38 : 0.55), 0) + px * 0.04 * Math.max(0, line.length - 1);
-    while (px > 48 && measure() > W * 0.78) // v269 safe margins px -= 2;
+    while (px > 48 && measure() > W * 0.78) px -= 2; // v269 safe margins
     const gap = px * 0.04; /* v266 tight */
     const widths = line.map((w) => estimateWidth(w.text, px, "UthmanicHafs") * (w.code ? 0.38 : 0.55));
     const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
@@ -331,11 +332,15 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style) {
         evs.push(makeEvent(W, {
           start: segStart, end: segEnd,
           word: lw.code ? lw.code : String(lw.text).replace(/[.,!?;:"'\u060C\u06D4\u061F\u2026()[\]{}]/g, ""),
-          px, font: lw.code && lw.page ? "QCF2" + lw.page : "UthmanicHafs", italic: false, weight: 400,
-          color: i === ai ? "#F4C96A" : "#F2E9D8",
-          alpha: lw.start > segStart ? 0.75 : 1,
+          px: i === ai && style.arColor !== "gold" ? px * 1.06 : px,
+          font: lw.code && lw.page ? "QCF2" + lw.page : "UthmanicHafs", italic: false, weight: 400,
+          color: style.arColor === "gold" ? (i === ai ? "#F4C96A" : "#F2E9D8") : "#FFFFFF",
+          alpha: style.arColor === "gold" && lw.start > segStart ? 0.75 : 1,
           x: centers[i], yCenter: H * 0.54, fadeMs: 0,
-          outline: 0, shadow: Math.max(1, px * 0.045),
+          outline: i === ai && style.arColor !== "gold" ? 2.2 : 0,
+          outlineColor: "#FFFFFF", outlineAlpha: 0.55,
+          blur: i === ai && style.arColor !== "gold" ? 3 : 0,
+          shadow: i === ai && style.arColor !== "gold" ? 0 : Math.max(1, px * 0.045),
         }));
       });
     });

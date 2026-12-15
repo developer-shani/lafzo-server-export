@@ -424,8 +424,9 @@ function arabicChunks(words) {
 // v265 Arabic LINE-BY-LINE (cloud export): ek line 4-5 lafz barabar size,
 // full center 50% (horizontal+vertical), White default ya Sunehra,
 // King Fahad Complex V2 glyph font (code_v2 + page lazmi).
-// v282: asal ink width, gap bara (overlap khatam), line ayat par
-// tootti hai, aane wala lafz/marker pehle show nahi hota.
+// v283: asal ink width, natural gap (overlap nahi), line ayat par
+// tootti hai; maujooda line ke saare lafz ek saath dikhte hain,
+// sirf bola jane wala highlight hota hai — koi khaali waqfa nahi.
 function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
   const evs = [];
   const words = grp.words;
@@ -437,10 +438,10 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     const line = chunk.map((i) => words[i]);
     let px = 116;
     const layout = () => {
-      const gap = px * 0.10;
+      const gap = px * 0.04;
       const ms = line.map((w) => v2WordMetrics(meta, w, px));
       // slot highlight (1.06x) समेत reserve
-      const widths = ms.map((m) => Math.max(m.ink, m.adv));
+      const widths = ms.map((m) => m.ink * 0.62); // v283 libass asal render scale, khaali waqfa nahi
       const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
       return { gap, ms, widths, total };
     };
@@ -451,9 +452,10 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     line.forEach((w, i) => { x -= lay.widths[i]; centers.push(x + lay.widths[i] / 2); x -= lay.gap; });
     const nextChunk = chunks[ci + 1];
     const lineEnd = nextChunk ? eff[nextChunk[0]] : grpEnd;
+    const lineStart = eff[chunk[0]];
     line.forEach((w, ai) => {
       const start = eff[chunk[ai]];
-      if (lineEnd <= start) return;
+      if (lineEnd <= lineStart) return;
       const activeEnd = ai + 1 < line.length ? eff[chunk[ai + 1]] : lineEnd;
       const gold = style.arColor === "gold";
       const emit = (s, e, on) => {
@@ -473,6 +475,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           shadow: Math.max(1, px * 0.035), shadowAlpha: 0.72,
         }));
       };
+      emit(lineStart, Math.min(start, lineEnd), false);
       emit(start, Math.min(activeEnd, lineEnd), true);
       emit(Math.max(start, activeEnd), lineEnd, false);
     });

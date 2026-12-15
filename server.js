@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.3-railway"; // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.4-railway"; // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -310,18 +310,28 @@ function startQuranRender(job) {
       const segs = groups.map((g, i) => {
         const start = i === 0 ? 0 : Math.max(0, +g.start || 0);
         const end = i + 1 < groups.length ? Math.max(start + 0.1, +groups[i + 1].start || start + 0.1) : duration;
-        return { start, end: Math.min(duration, Math.max(start + 0.05, end)), sceneIndex: (g.sceneIndex == null ? -1 : +g.sceneIndex) };
+        return { start, end: Math.min(duration, Math.max(start + 0.05, end)),
+          vStart: Math.max(0, +g.start || 0), vEnd: Math.max(0, +g.end || 0),
+          sceneIndex: (g.sceneIndex == null ? -1 : +g.sceneIndex) };
       }).filter((x) => x.end > x.start);
       if (!segs.length) throw new Error("segments nahi bane");
       const args = ["-y"];
       const filters = [];
-      // v289 beech mein mix/crossfade: har scene apne slot ke shuru se
-      // (input hamesha 0 se, end-part pehle kabhi nahi), pichla scene
-      // crossfade tak natural chalta rehta hai, naya us par ghulta hai
-      const minSeg = Math.min(...segs.map((x) => x.end - x.start));
-      const XF = segs.length > 1 ? Math.max(0.15, Math.min(0.6, minSeg * 0.5)) : 0;
+      // v290 fade/mix voice ke hisab se: transition voice/ayat ke
+      // waqfe ke beech mein — pichli awaz khatam, agli shuru honay se
+      // pehle mix mukammal. Waqfa chhota ho to boundary centered mix.
+      // Har scene apne transition ke shuru se 0 se chalti hai.
+      const trans = segs.map((seg, i) => {
+        if (i === 0) return null;
+        const pause = Math.max(0, seg.vStart - segs[i - 1].vEnd);
+        const dur = pause >= 0.35 ? Math.min(0.8, pause) : 0.5;
+        const center = pause >= 0.35 ? (segs[i - 1].vEnd + seg.vStart) / 2 : seg.vStart;
+        return { start: Math.max(0, center - dur / 2), end: center + dur / 2, dur };
+      });
       segs.forEach((seg, i) => {
-        const dur = (seg.end - seg.start + (i < segs.length - 1 ? XF : 0)).toFixed(3);
+        const inStart = i === 0 ? 0 : trans[i].start;
+        const inEnd = i < segs.length - 1 ? trans[i + 1].end : duration;
+        const dur = Math.max(0.05, inEnd - inStart).toFixed(3);
         const sc = seg.sceneIndex >= 0 ? (meta.scenes || [])[seg.sceneIndex] : null;
         const file = sc ? scenePath(job.id, seg.sceneIndex, sc.ext) : null;
         if (sc && file && fs.existsSync(file)) {
@@ -343,14 +353,17 @@ function startQuranRender(job) {
         let prev = "[s0]";
         for (let i = 1; i < segs.length; i++) {
           const out = i === segs.length - 1 ? "[cat]" : "[x" + i + "]";
-          filters.push(prev + "[s" + i + "]xfade=transition=fade:duration=" + XF.toFixed(3) +
-            ":offset=" + segs[i].start.toFixed(3) + out);
+          filters.push(prev + "[s" + i + "]xfade=transition=fade:duration=" + trans[i].dur.toFixed(3) +
+            ":offset=" + trans[i].start.toFixed(3) + out);
           prev = out;
         }
       }
-      // v289 voice end par black fade out (aakhri 0.8s, captions samet)
-      const fadeDur = Math.min(0.8, duration * 0.15);
-      const fadeSt = Math.max(0, duration - fadeDur);
+      // v290 black fade voice end par: aakhri lafz khatam honay ke
+      // baad shuru, voice ke aakhri saans par mukammal kaala
+      const lastWordEnd = Math.max(0, ...(meta.words || []).map((w) => +w.end || 0));
+      let fadeSt = Math.max(lastWordEnd, duration - 1.0);
+      if (duration - fadeSt < 0.5) fadeSt = Math.max(0, duration - 0.5);
+      const fadeDur = Math.max(0.01, duration - fadeSt);
       filters.push("[cat]ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : "") +
         ",fps=30,fade=t=out:st=" + fadeSt.toFixed(3) + ":d=" + fadeDur.toFixed(3) +
         ",scale=in_range=pc:out_range=tv,format=yuv420p[v]");

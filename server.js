@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.5-railway"; // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.6-railway"; // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -324,8 +324,14 @@ function startQuranRender(job) {
       const trans = segs.map((seg, i) => {
         if (i === 0) return null;
         const pause = Math.max(0, seg.vStart - segs[i - 1].vEnd);
-        const dur = pause >= 0.35 ? Math.min(0.8, pause) : 0.5;
+        let dur = pause >= 0.35 ? Math.min(0.8, pause) : 0.5;
         const center = pause >= 0.35 ? (segs[i - 1].vEnd + seg.vStart) / 2 : seg.vStart;
+        // v297/1.4.6: mix kabhi pichle/agle scene ya doosri transition
+        // se bahar na jaye — chhote scene par xfade offset input se
+        // aage nikal kar ghalat/freeze frame deta tha
+        const lo = i - 1 === 0 ? 0 : segs[i - 1].vStart;
+        const hi = i + 1 < segs.length ? segs[i + 1].vStart : duration;
+        dur = Math.max(0.1, Math.min(dur, 2 * Math.max(0.05, center - lo), 2 * Math.max(0.05, hi - center)));
         return { start: Math.max(0, center - dur / 2), end: center + dur / 2, dur };
       });
       segs.forEach((seg, i) => {
@@ -340,8 +346,11 @@ function startQuranRender(job) {
         } else {
           args.push("-f", "lavfi", "-t", dur, "-i", "color=c=0x0a0908:s=" + W + "x" + H + ":r=30");
         }
+        // 1.4.6: exact frame count + ek hi timebase har input par,
+        // warna xfade par frame phat-ta / ghalat scene ghus jata tha
+        const frames = Math.max(1, Math.round(parseFloat(dur) * 30));
         filters.push("[" + i + ":v]scale=" + W + ":" + H + ":force_original_aspect_ratio=increase,crop=" + W + ":" + H +
-          ",fps=30,setsar=1,trim=duration=" + dur + ",setpts=PTS-STARTPTS,format=yuv420p[s" + i + "]");
+          ",fps=30,setsar=1,trim=end_frame=" + frames + ",setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p[s" + i + "]");
       });
       const audioIdx = segs.length;
       const hasAudio = fs.existsSync(p.audio) && fs.statSync(p.audio).size > 1000;

@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.6-railway"; // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.7-railway"; // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -332,7 +332,11 @@ function startQuranRender(job) {
         const lo = i - 1 === 0 ? 0 : segs[i - 1].vStart;
         const hi = i + 1 < segs.length ? segs[i + 1].vStart : duration;
         dur = Math.max(0.1, Math.min(dur, 2 * Math.max(0.05, center - lo), 2 * Math.max(0.05, hi - center)));
-        return { start: Math.max(0, center - dur / 2), end: center + dur / 2, dur };
+        // 1.4.7 frame grid (30fps) quantize — mid-frame xfade start
+        // ek frame jump/duplication deta tha
+        dur = Math.max(3, Math.round(dur * 30)) / 30;
+        const start = Math.max(0, Math.round((center - dur / 2) * 30) / 30);
+        return { start, end: start + dur, dur };
       });
       segs.forEach((seg, i) => {
         const inStart = i === 0 ? 0 : trans[i].start;
@@ -362,7 +366,11 @@ function startQuranRender(job) {
         let prev = "[s0]";
         for (let i = 1; i < segs.length; i++) {
           const out = i === segs.length - 1 ? "[cat]" : "[x" + i + "]";
-          filters.push(prev + "[s" + i + "]xfade=transition=fade:duration=" + trans[i].dur.toFixed(3) +
+          // 1.4.7 gl-transitions + xfade-easing technique: linear fade
+          // abrupt start/stop karta tha (jhatka) — smoothstep eased
+          // progress P*P*(3-2P), preview/offline jaisa hi mix
+          // (ffmpeg custom mein A=nayi clip, B=pichli — naap kar verify)
+          filters.push(prev + "[s" + i + "]xfade=transition=custom:expr='B*(1-(P*P*(3-2*P)))+A*(P*P*(3-2*P))':duration=" + trans[i].dur.toFixed(3) +
             ":offset=" + trans[i].start.toFixed(3) + out);
           prev = out;
         }

@@ -76,10 +76,10 @@ function estimateWidth(text, px, font) {
 }
 
 // Ek line ko center mein lagao: har lafz ka center-x nikalo.
-function layoutLine(words, px, font, gap, W) {
+function layoutLine(words, px, font, gap, W, cx) {
   const items = words.map((w) => ({ w, width: estimateWidth(w.text, px, font) }));
   let total = items.reduce((a, it) => a + it.width, 0) + gap * Math.max(0, items.length - 1);
-  let x = W / 2 - total / 2;
+  let x = (cx == null ? W / 2 : cx) - total / 2;
   return items.map((it) => {
     const cx = x + it.width / 2;
     x += it.width + gap;
@@ -100,9 +100,9 @@ function keyIndex(words) {
 // Client groups() ka simplified mirror.
 function groupWords(words, style) {
   const isQuran = style.layout === "quran";
-  const g = isQuran ? 18 : Math.max(1, style.wordsPerLine || style.g || 3);
+  const g = isQuran ? (style.art ? 7 : 18) : Math.max(1, style.wordsPerLine || style.g || 3);
   const gapLimit = isQuran ? 0.85 : (style.clone ? 0.65 : 0.45);
-  const charLimit = isQuran ? 96 : (style.clone ? 64 : 36);
+  const charLimit = isQuran ? (style.art ? 52 : 96) : (style.clone ? 64 : 36);
   const STARTERS = { albatta: 1, aur: 1, lekin: 1, magar: 1, jab: 1, agar: 1, phir: 1, verily: 1, indeed: 1, but: 1, then: 1 };
   const out = [];
   let cur = [];
@@ -529,8 +529,8 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   let kiQ = -1, bestQ = -1e9;
   words.forEach((w, i) => {
     const c = clean(w), len = c.length;
-    if (len < 4 || CONNECTORS[c] || VERB_ONLY[c]) return;
-    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - 5) * 0.22;
+    if (len < 4 || (CONNECTORS[c] && !(style.art && c === "allah")) || VERB_ONLY[c]) return; // v303 art: Allah keyword
+    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - 5) * 0.22 + (style.art && c === "allah" ? 4 : 0);
     if (words[i + 1] && VERB_NEXT[clean(words[i + 1])]) score += 2;
     if (score > bestQ) { bestQ = score; kiQ = i; }
   });
@@ -556,6 +556,8 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   preWords = preWords.filter((w) => L.small || (L.urdu && w === scriptWord));
   if (!L.small) postWords = [];
   const smallFont = style.font3 || "Archivo";
+  const cxQ = W * (style.qx || 0.5); // v303 artistic block center
+  const smallCase = style.art ? "title" : "upper";
   const smallWeight = style.weight3 || 800;
   // keyword size: width -> qkw, cap qk
   let keyPx = W * 0.2 * qScale;
@@ -568,10 +570,10 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
     keyW = estimateWidth(keyText, keyPx, style.font) * (style.qkx || 1);
   }
   // top line shrink (script size)
-  let preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
+  let preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, smallCase), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
   while (preWords.length > 1 && scriptPx > topPx * 1.6 && preW > W * 0.94) {
     scriptPx -= 4;
-    preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
+    preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, smallCase), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
   }
   // post lines: wrap
   let postPx = postPx0;
@@ -579,7 +581,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
     const lines = [[]];
     const gapQ = pxv * 0.38;
     postWords.forEach((w) => {
-      const it = { text: applyCase(w.text, style, "upper") };
+      const it = { text: applyCase(w.text, style, smallCase) };
       const cur = lines[lines.length - 1];
       const curW = cur.reduce((s, x) => s + estimateWidth(x.text, pxv, smallFont), 0) + gapQ * Math.max(0, cur.length);
       if (cur.length && curW + estimateWidth(it.text, pxv, smallFont) + gapQ > W * 0.94) lines.push([it]);
@@ -599,42 +601,51 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   if (preWords.length) {
     // top line layout: har lafz ki apni width (script bara, baaki chhote)
     const items = preWords.map((w) => {
-      const isScript = w === scriptWord && L.urdu;
-      const uw = isScript ? urduWord(w.text) : null;
-      const px = isScript ? (uw ? scriptPx * 0.72 : scriptPx) : topPx;
+      const isScript = w === scriptWord && (style.art || L.urdu);
+      const uw = isScript && !style.art ? urduWord(w.text) : null;
+      const px = isScript ? (uw ? scriptPx * (style.art ? 0.65 : 0.72) : scriptPx) : topPx;
       const font = isScript ? (uw ? "Noto Nastaliq Urdu" : (style.font2 || "Great Vibes")) : smallFont;
-      const text = uw || (isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, "upper"));
+      const text = uw || (isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, smallCase));
       return { w, px, font, text, width: estimateWidth(text, px, font) };
     });
     let total = items.reduce((a, it) => a + it.width, 0) + gapTop * Math.max(0, items.length - 1);
-    let x = W / 2 - total / 2;
+    let x = cxQ - total / 2;
     items.forEach((it) => {
       const cx = x + it.width / 2;
       x += it.width + gapTop;
-      const isScript = it.w === scriptWord && L.urdu;
+      const isScript = it.w === scriptWord && (style.art || L.urdu);
       const st = strokeFor(style, it.px, it.font);
       evs.push(makeEvent(W, {
         start: it.w.start, end: grpEnd,
         word: it.text, px: it.px, font: it.font, italic: false,
-        weight: isScript ? (urduWord(it.w.text) ? 500 : (style.sw || null)) : smallWeight,
-        color: isScript ? accentQ : (style.color || "#ffffff"),
+        weight: isScript ? (!style.art && urduWord(it.w.text) ? 500 : (style.sw || null)) : smallWeight,
+        color: isScript ? accentQ : (style.art ? "#ffffff" : (style.color || "#ffffff")),
         x: cx, yCenter: topCenterY - (isScript ? scriptPx * 0.13 : 0),
         fadeMs: isScript ? 320 : 300,
         outline: 0, shadow: st.shad,
       }));
     });
+    // v303 art: Urdu layer script ke oopar chhota sa
+    if (style.art && L.urdu && scriptWord && urduWord(scriptWord.text)) {
+      evs.push(makeEvent(W, {
+        start: scriptWord.start, end: grpEnd,
+        word: urduWord(scriptWord.text), px: scriptPx * 0.55, font: "Noto Nastaliq Urdu", italic: false,
+        weight: 500, color: accentQ, x: cxQ, yCenter: topCenterY - scriptPx * 0.62,
+        fadeMs: 320, outline: 0, shadow: Math.max(1, scriptPx * 0.04),
+      }));
+    }
   }
   // keyword event (v295 main layer)
   if (L.main) evs.push(makeEvent(W, {
     start: words[kiQ].start, end: grpEnd,
     word: keyText, px: keyPx, font: style.font, italic: false,
     weight: style.weight, color: style.color || "#ffffff",
-    x: W / 2, yCenter: cyQ, fadeMs: 380, alpha: 0.92,
+    x: cxQ, yCenter: cyQ, fadeMs: 380, alpha: 0.92,
     outline: 0, shadow: Math.max(1, keyPx * 0.045),
   }));
   // post lines events
   bpQ.lines.forEach((lineQ, li) => {
-    const ln = layoutLine(lineQ, postPx, smallFont, bpQ.gap, W);
+    const ln = layoutLine(lineQ, postPx, smallFont, bpQ.gap, W, cxQ);
     const yCenter = postFirstCenterY + li * postPx * 1.36;
     lineQ.forEach((it, i) => {
       // postWords mein tartib se word object (lines wrap hone par bhi sahi)
@@ -643,7 +654,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
       evs.push(makeEvent(W, {
         start: wObj.start, end: grpEnd,
         word: it.text, px: postPx, font: smallFont, italic: false,
-        weight: smallWeight, color: style.color || "#ffffff",
+        weight: smallWeight, color: style.art ? "#ffffff" : (style.color || "#ffffff"),
         x: ln[i].cx, yCenter, fadeMs: 300,
         outline: 0, shadow: st.shad,
       }));

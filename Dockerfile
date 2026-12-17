@@ -31,6 +31,8 @@ RUN mkdir -p /usr/share/fonts/truetype/lafzo && cd /usr/share/fonts/truetype/laf
     "ofl/titanone TitanOne-Regular.ttf" \
     "ofl/playfairdisplay PlayfairDisplay[wght].ttf" \
     "ofl/playfairdisplay PlayfairDisplay-Italic[wght].ttf" \
+    "ofl/dmserifdisplay DMSerifDisplay-Regular.ttf" \
+    "ofl/dmserifdisplay DMSerifDisplay-Italic.ttf" \
     "ofl/greatvibes GreatVibes-Regular.ttf" \
     "ofl/allura Allura-Regular.ttf" \
     "ofl/pinyonscript PinyonScript-Regular.ttf" \

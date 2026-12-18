@@ -200,12 +200,13 @@ function strokeFor(style, px, font) {
 // purani line .45s fade-out. capAnim: slide=Sukoon (default),
 // fade=sirf fade, pop=Halka Pop.
 function sukoonAnim(style, kind, px) {
-  const mode = style.capAnim || (style.layout === "quran" ? "slide" : style.anim) || "slide";
+  const mode = style.anim === "slideup" ? "slideup" : (style.capAnim || (style.layout === "quran" ? "slide" : style.anim) || "slide");
   const mul = style.fadeMul == null ? 1 : +style.fadeMul;
   const base = kind === "key" ? 800 : kind === "script" ? 650 : kind === "phrase" ? 520 : 550;
   const fadeMs = Math.round(base * mul);
   if (fadeMs < 20) return { pre: 0, fadeMs: 0, fadeOutMs: 450, dy: 0, scaleFrom: 1, blurFrom: 0 };
   const dy = mode === "fade" ? 0
+    : mode === "slideup" ? (kind === "key" ? Math.min(72, px * 0.28) : kind === "script" ? 52 : 38)
     : kind === "key" ? Math.min(14, px * 0.07)
     : kind === "script" ? 10 : 7;
   const scaleFrom = mode === "fade" ? 1 : mode === "pop" ? 0.965
@@ -526,7 +527,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
             px: fs,
             font: "QCF2" + w.page, italic: false, weight: 400,
             color: "#000000", alpha: 0.55,
-            x: cxA, yCenter: cyA + px * 0.045,
+            x: cxA, yCenter: cyA + px * 0.045, dy: isFirst && style.capAnim === "slideup" ? 46 : 0,
             outline: 0, blur: Math.max(2, px * 0.07),
             shadow: 0,
           }));
@@ -544,7 +545,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           colorTo: gold && on ? "#FFD97A" : (gold && s >= activeEnd && start < activeEnd ? "#FFFFFF" : null),
           alpha: 1,
           // ink center slot center par — advance center ka farq hatao
-          x: cxA, yCenter: cyA,
+          x: cxA, yCenter: cyA, dy: isFirst && style.capAnim === "slideup" ? 46 : 0,
           outline: 0, blur: 0,
           shadow: gold ? Math.max(1, px * 0.035) : Math.max(1.5, px * 0.04),
           shadowAlpha: gold ? 0.72 : 0.92,

@@ -1,10 +1,12 @@
 // Lafzo Server Export — captions JSON -> ASS subtitles
 // Client (index.html drawCaptions) ka server-side mirror:
-//  - har lafz apni spoken timing par fade-in hota hai (phrase 0.16s,
-//    Quran chhota 0.30s / script 0.32s / keyword 0.38s)
+//  - v310 SUKOON: har lafz bolne se 0.18s pehle halka ubharta hai,
+//    naram fade (chhota .55s / script .65s / keyword .8s) + halki
+//    upar slide (\move) + soft scale + halka blur saaf hota hua;
+//    purani line .45s fade-out se ghulti hai — preview/offline jaisa
 //  - keyword/accent lafz rang wala, baaki safed (template ke mutabiq)
 //  - layouts: phrase (default), stacked, twoline, duo, quran
-// KNOWN DIFFERENCES (Phase 1): pop/scale/slide/typewriter animations nahi,
+// KNOWN DIFFERENCES: typewriter/karaoke sweep nahi,
 // gradient/glow/underline nahi, per-word fade hai (karaoke sweep nahi).
 "use strict";
 
@@ -144,19 +146,33 @@ function activeWords(words, style) {
 // ---- event builder -------------------------------------------------------
 function makeEvent(W, o) {
   // o: {start,end,word,px,font,italic,weight,color,x,yCenter,fadeMs,alpha,outline,shadow}
+  // v310 sukoon: fadeOutMs, dy (halki slide), scaleFrom, blurFrom, colorTo
   const tags = [];
   tags.push("\\an8");
-  tags.push("\\pos(" + Math.round(o.x) + "," + Math.round(o.yCenter - o.px * 0.5) + ")");
-  if (o.fadeMs > 0) tags.push("\\fad(" + Math.round(o.fadeMs) + ",0)");
+  const yTop = o.yCenter - o.px * 0.5;
+  if (o.dy) tags.push("\\move(" + Math.round(o.x) + "," + Math.round(yTop + o.dy) + "," +
+    Math.round(o.x) + "," + Math.round(yTop) + ",0," + Math.round(o.fadeMs || 550) + ")");
+  else tags.push("\\pos(" + Math.round(o.x) + "," + Math.round(yTop) + ")");
+  if (o.fadeMs > 0 || o.fadeOutMs > 0)
+    tags.push("\\fad(" + Math.round(o.fadeMs || 0) + "," + Math.round(o.fadeOutMs || 0) + ")");
   tags.push("\\fn" + mapFont(o.font));
   tags.push("\\fs" + Math.round(o.px));
   if (o.weight >= 700) tags.push("\\b1");
   if (o.italic) tags.push("\\i1");
   tags.push("\\1c" + hexToAss(o.color, o.alpha == null ? 1 : o.alpha));
+  if (o.colorTo) tags.push("\\t(0,350,\\1c" + hexToAss(o.colorTo, o.alpha == null ? 1 : o.alpha) + ")");
+  if (o.scaleFrom && o.scaleFrom !== 1) {
+    const sc0 = Math.round(o.scaleFrom * 1000) / 10;
+    tags.push("\\fscx" + sc0 + "\\fscy" + sc0);
+    tags.push("\\t(0," + Math.round(o.fadeMs || 550) + ",\\fscx100\\fscy100)");
+  }
   const r1 = (x) => Math.round((x || 0) * 10) / 10;
   tags.push("\\bord" + r1(o.outline));
   if (o.outline) tags.push("\\3c" + hexToAss(o.outlineColor || "#000000", o.outlineAlpha == null ? 0.72 : o.outlineAlpha));
-  if (o.blur) tags.push("\\blur" + r1(o.blur));
+  if (o.blurFrom) {
+    tags.push("\\blur" + r1(o.blurFrom));
+    tags.push("\\t(0," + Math.round(o.fadeMs || 550) + ",\\blur0)");
+  } else if (o.blur) tags.push("\\blur" + r1(o.blur));
   tags.push("\\shad" + r1(o.shadow));
   if (o.shadow) tags.push("\\4c" + hexToAss(o.shadowColor || "#000000", o.shadowAlpha == null ? 0.55 : o.shadowAlpha));
   return "Dialogue: " + (o.layer || 0) + "," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + escAss(o.word);
@@ -177,6 +193,25 @@ function strokeFor(style, px, font) {
     alpha: 0.72,
     shad: style.shadow === false ? 0 : Math.max(1, px * 0.04),
   };
+}
+
+// v310 SUKOON animation — client preview/offline ke wohi number:
+// chhota .55s, script .65s, keyword .8s, bolne se .18s pehle shuru,
+// purani line .45s fade-out. capAnim: slide=Sukoon (default),
+// fade=sirf fade, pop=Halka Pop.
+function sukoonAnim(style, kind, px) {
+  const mode = style.capAnim || (style.layout === "quran" ? "slide" : style.anim) || "slide";
+  const mul = style.fadeMul == null ? 1 : +style.fadeMul;
+  const base = kind === "key" ? 800 : kind === "script" ? 650 : kind === "phrase" ? 520 : 550;
+  const fadeMs = Math.round(base * mul);
+  if (fadeMs < 20) return { pre: 0, fadeMs: 0, fadeOutMs: 450, dy: 0, scaleFrom: 1, blurFrom: 0 };
+  const dy = mode === "fade" ? 0
+    : kind === "key" ? Math.min(14, px * 0.07)
+    : kind === "script" ? 10 : 7;
+  const scaleFrom = mode === "fade" ? 1 : mode === "pop" ? 0.965
+    : kind === "key" ? 0.985 : 0.99;
+  const blurFrom = kind === "key" ? 3 : kind === "script" ? 2 : 1.2;
+  return { pre: 0.18, fadeMs, fadeOutMs: 450, dy, scaleFrom, blurFrom };
 }
 
 // ---- layouts -------------------------------------------------------------
@@ -202,13 +237,15 @@ function buildPhraseEvents(W, H, grp, grpEnd, style, base) {
     const wFont = isKey ? style.font2 : font;
     let wPx = isKey ? px * (SCRIPT_FONTS[wFont] ? 1.55 : 1.3) : px;
     const st = strokeFor(style, wPx, wFont);
+    const an = sukoonAnim(style, isKey ? "key" : "phrase", wPx);
     evs.push(makeEvent(W, {
-      start: w.start, end: grpEnd,
+      start: Math.max(0, w.start - an.pre), end: grpEnd,
       word: applyCase(w.text, style, null),
       px: wPx, font: wFont, italic: isKey ? (SCRIPT_FONTS[wFont] || false) : style.italic,
       weight: isKey ? null : style.weight,
       color: isKey ? style.accent : style.color,
-      x: line[i].cx, yCenter: cy, fadeMs: 160,
+      x: line[i].cx, yCenter: cy, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
+      dy: an.dy, scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
       outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
     }));
   });
@@ -252,13 +289,15 @@ function buildStackedEvents(W, H, grp, grpEnd, style, base) {
   function emit(list, ln, px, font, color, isKeyLine) {
     list.forEach((w, i) => {
       const st = strokeFor(style, px, font);
+      const an = sukoonAnim(style, isKeyLine ? "key" : "small", px);
       evs.push(makeEvent(W, {
-        start: w.start, end: grpEnd,
+        start: Math.max(0, w.start - an.pre), end: grpEnd,
         word: applyCase(w.text, style, isKeyLine ? (style.sig ? "upper" : null) : (style.sig ? "title" : null)),
         px, font, italic: false, weight: isKeyLine ? null : 600,
         color, x: ln[i].cx,
         yCenter: y + (isKeyLine ? keyH / 2 : (list === pre ? preH / 2 : postH / 2)),
-        fadeMs: 160,
+        fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
+        scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
         outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
       }));
     });
@@ -293,10 +332,12 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
   function emit(list, ln, pxv, font, color, yCenter) {
     list.forEach((w, i) => {
       const st = strokeFor(style, pxv, font);
+      const an = sukoonAnim(style, "phrase", pxv);
       evs.push(makeEvent(W, {
-        start: w.start, end: grpEnd, word: applyCase(w.text, style, null),
+        start: Math.max(0, w.start - an.pre), end: grpEnd, word: applyCase(w.text, style, null),
         px: pxv, font, italic: style.italic, weight: style.weight, color,
-        x: ln[i].cx, yCenter, fadeMs: 160,
+        x: ln[i].cx, yCenter, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
+        dy: an.dy, scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
         outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
       }));
     });
@@ -455,14 +496,16 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     let x = (W + lay.total) / 2;
     line.forEach((w, i) => { x -= lay.widths[i]; centers.push(x + lay.widths[i] / 2); x -= lay.gap; });
     const nextChunk = chunks[ci + 1];
-    const lineEnd = nextChunk ? eff[nextChunk[0]] : grpEnd;
+    const lineEndRaw = nextChunk ? eff[nextChunk[0]] : grpEnd;
+    /* v310: purani line .45s fade-out mein ghule, ek dum gayab nahi */
+    const lineEnd = nextChunk ? lineEndRaw + 0.45 : grpEnd;
     const lineStart = eff[chunk[0]];
     line.forEach((w, ai) => {
       const start = eff[chunk[ai]];
       if (lineEnd <= lineStart) return;
-      const activeEnd = ai + 1 < line.length ? eff[chunk[ai + 1]] : lineEnd;
+      const activeEnd = ai + 1 < line.length ? eff[chunk[ai + 1]] : lineEndRaw;
       const gold = style.arColor === "gold";
-      const emit = (s, e, on) => {
+      const emit = (s, e, on, isFirst, isLast) => {
         if (e <= s) return;
         const drawPx = px; // v286 highlight sirf rang, bara/upar jump nahi
         const m = v2WordMetrics(meta, w, drawPx);
@@ -477,35 +520,42 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           // glyph, blur, halka neeche) — ASS ka apna shadow sakht
           // hota hai, ye layer usay soft perfect banati hai.
           evs.push(makeEvent(W, {
-            start: s, end: e, layer: 0,
+            start: isFirst ? Math.max(0, s - 0.35) : s, end: e, layer: 0,
+            fadeMs: isFirst ? 650 : 0, fadeOutMs: isLast ? 450 : 0,
             word: w.code,
             px: fs,
             font: "QCF2" + w.page, italic: false, weight: 400,
             color: "#000000", alpha: 0.55,
-            x: cxA, yCenter: cyA + px * 0.045, fadeMs: 0,
+            x: cxA, yCenter: cyA + px * 0.045,
             outline: 0, blur: Math.max(2, px * 0.07),
             shadow: 0,
           }));
         }
         evs.push(makeEvent(W, {
-          start: s, end: e, layer: 1,
+          start: isFirst ? Math.max(0, s - 0.35) : s, end: e, layer: 1,
+          fadeMs: isFirst ? 650 : 0, fadeOutMs: isLast ? 450 : 0,
           word: w.code,
           px: fs,
           font: "QCF2" + w.page, italic: false, weight: 400,
           // v288 White full white: saare lafz pure white, highlight
           // bhi white (jump nahi). Sunehra waisa hi.
-          color: gold && on ? "#FFD97A" : "#FFFFFF",
+          /* v310: sunehra rang naram ghule (safed->sunehra->safed) */
+          color: gold && on ? "#FFFFFF" : (gold && s >= activeEnd && start < activeEnd ? "#FFD97A" : "#FFFFFF"),
+          colorTo: gold && on ? "#FFD97A" : (gold && s >= activeEnd && start < activeEnd ? "#FFFFFF" : null),
           alpha: 1,
           // ink center slot center par — advance center ka farq hatao
-          x: cxA, yCenter: cyA, fadeMs: 0,
+          x: cxA, yCenter: cyA,
           outline: 0, blur: 0,
           shadow: gold ? Math.max(1, px * 0.035) : Math.max(1.5, px * 0.04),
           shadowAlpha: gold ? 0.72 : 0.92,
         }));
       };
-      emit(lineStart, Math.min(start, lineEnd), false);
-      emit(start, Math.min(activeEnd, lineEnd), true);
-      emit(Math.max(start, activeEnd), lineEnd, false);
+      const segs = [
+        [lineStart, Math.min(start, lineEnd), false],
+        [start, Math.min(activeEnd, lineEnd), true],
+        [Math.max(start, activeEnd), lineEnd, false],
+      ].filter((sg) => sg[1] > sg[0]);
+      segs.forEach((sg, si) => emit(sg[0], sg[1], sg[2], si === 0, si === segs.length - 1));
     });
   });
   return evs;
@@ -615,32 +665,39 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
       x += it.width + gapTop;
       const isScript = it.w === scriptWord && (style.art || L.urdu);
       const st = strokeFor(style, it.px, it.font);
+      const an = sukoonAnim(style, isScript ? "script" : "small", it.px);
       evs.push(makeEvent(W, {
-        start: it.w.start, end: grpEnd,
+        start: Math.max(0, it.w.start - an.pre), end: grpEnd,
         word: it.text, px: it.px, font: it.font, italic: false,
         weight: isScript ? (!style.art && urduWord(it.w.text) ? 500 : (style.sw || null)) : smallWeight,
         color: isScript ? accentQ : (style.art ? "#ffffff" : (style.color || "#ffffff")),
         x: cx, yCenter: topCenterY - (isScript ? scriptPx * 0.13 : 0),
-        fadeMs: isScript ? 320 : 300,
+        fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
+        scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
         outline: 0, shadow: st.shad,
       }));
     });
     // v303 art: Urdu layer script ke oopar chhota sa
     if (style.art && L.urdu && scriptWord && urduWord(scriptWord.text)) {
+      const anU = sukoonAnim(style, "script", scriptPx * 0.55);
       evs.push(makeEvent(W, {
-        start: scriptWord.start, end: grpEnd,
+        start: Math.max(0, scriptWord.start - anU.pre), end: grpEnd,
         word: urduWord(scriptWord.text), px: scriptPx * 0.55, font: "Noto Nastaliq Urdu", italic: false,
         weight: 500, color: accentQ, x: cxQ, yCenter: topCenterY - scriptPx * 0.62,
-        fadeMs: 320, outline: 0, shadow: Math.max(1, scriptPx * 0.04),
+        fadeMs: anU.fadeMs, fadeOutMs: anU.fadeOutMs, dy: anU.dy,
+        scaleFrom: anU.scaleFrom, blurFrom: anU.blurFrom,
+        outline: 0, shadow: Math.max(1, scriptPx * 0.04),
       }));
     }
   }
   // keyword event (v295 main layer)
+  const anK = sukoonAnim(style, "key", keyPx);
   if (L.main) evs.push(makeEvent(W, {
-    start: words[kiQ].start, end: grpEnd,
+    start: Math.max(0, words[kiQ].start - anK.pre), end: grpEnd,
     word: keyText, px: keyPx, font: style.font, italic: false,
     weight: style.weight, color: style.color || "#ffffff",
-    x: cxQ, yCenter: cyQ, fadeMs: 380, alpha: 0.92,
+    x: cxQ, yCenter: cyQ, fadeMs: anK.fadeMs, fadeOutMs: anK.fadeOutMs,
+    dy: anK.dy, scaleFrom: anK.scaleFrom, blurFrom: anK.blurFrom, alpha: 0.92,
     outline: 0, shadow: Math.max(1, keyPx * 0.045),
   }));
   // post lines events
@@ -651,11 +708,13 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
       // postWords mein tartib se word object (lines wrap hone par bhi sahi)
       const wObj = postWords[bpQ.lines.slice(0, li).reduce((a, l) => a + l.length, 0) + i];
       const st = strokeFor(style, postPx, smallFont);
+      const an = sukoonAnim(style, "small", postPx);
       evs.push(makeEvent(W, {
-        start: wObj.start, end: grpEnd,
+        start: Math.max(0, wObj.start - an.pre), end: grpEnd,
         word: it.text, px: postPx, font: smallFont, italic: false,
         weight: smallWeight, color: style.art ? "#ffffff" : (style.color || "#ffffff"),
-        x: ln[i].cx, yCenter, fadeMs: 300,
+        x: ln[i].cx, yCenter, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
+        dy: an.dy, scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
         outline: 0, shadow: st.shad,
       }));
     });
@@ -698,7 +757,8 @@ function buildAss(meta) {
     if (!grp.words || !grp.words.length) return;
     const next = groups[gi + 1];
     const hold = style.layout === "quran" ? 30 : 0.35;
-    const grpEnd = next ? Math.max(next.start, grp.end + 0.05) : grp.end + hold;
+    /* v310: purani line nayi ke saath .45s fade-out mein ghule */
+    const grpEnd = next ? Math.max(next.start, grp.end + 0.05) + 0.45 : grp.end + hold;
     let evs = [];
     if (style.layout === "stacked") evs = buildStackedEvents(W, H, grp, grpEnd, style, base);
     else if (style.layout === "twoline") evs = buildTwolineEvents(W, H, grp, grpEnd, style, base);

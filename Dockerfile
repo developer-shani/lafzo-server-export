@@ -45,6 +45,7 @@ RUN mkdir -p /usr/share/fonts/truetype/lafzo && cd /usr/share/fonts/truetype/laf
     "ofl/kalam Kalam-Bold.ttf" \
     "ofl/shadowsintolight ShadowsIntoLight.ttf" \
     "ofl/pacifico Pacifico-Regular.ttf" \
+    "apache/permanentmarker PermanentMarker-Regular.ttf" \
     "ofl/bricolagegrotesque BricolageGrotesque[opsz,wdth,wght].ttf" \
     "ofl/spacegrotesk SpaceGrotesk[wght].ttf" \
     "apache/luckiestguy LuckiestGuy-Regular.ttf" \

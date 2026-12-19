@@ -6,8 +6,9 @@
 //    purani line .45s fade-out se ghulti hai — preview/offline jaisa
 //  - keyword/accent lafz rang wala, baaki safed (template ke mutabiq)
 //  - layouts: phrase (default), stacked, twoline, duo, quran
-// KNOWN DIFFERENCES: typewriter/karaoke sweep nahi,
-// gradient/glow/underline nahi, per-word fade hai (karaoke sweep nahi).
+// v319 Premium styles: gradient/rainbow har harf ke rang se, glow
+// rang wala shadow, deep shadow, Dollar Hours outline $ peeche.
+// KNOWN DIFFERENCES: typewriter/karaoke sweep nahi, underline nahi.
 "use strict";
 
 const { mapFont } = require("./fonts");
@@ -175,7 +176,7 @@ function makeEvent(W, o) {
   } else if (o.blur) tags.push("\\blur" + r1(o.blur));
   tags.push("\\shad" + r1(o.shadow));
   if (o.shadow) tags.push("\\4c" + hexToAss(o.shadowColor || "#000000", o.shadowAlpha == null ? 0.55 : o.shadowAlpha));
-  return "Dialogue: " + (o.layer || 0) + "," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + escAss(o.word);
+  return "Dialogue: " + (o.layer || 0) + "," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + (o.richText || escAss(o.word));
 }
 
 // Outline/shadow client ke mutabiq: stroke toggle / contrast / quran.
@@ -253,6 +254,24 @@ function buildPhraseEvents(W, H, grp, grpEnd, style, base) {
   return evs;
 }
 
+// v319 Premium: har harf ka rang — Rainbow palette ya gradient ke do
+// rangon ke beech interpolation (ASS mein asal gradient nahi hota).
+const RAINBOW = ["#ff5c39", "#ffb703", "#ffe600", "#2ee66b", "#00c2ff", "#7c5cff", "#ff4fd8"];
+function lerpColor(a, b, t) {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  return "#" + pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+function letterRichText(text, style) {
+  const chars = String(text).split("");
+  if (!chars.length) return null;
+  if (style.rainbow)
+    return chars.map((ch, i) => "{\\1c" + hexToAss(RAINBOW[i % RAINBOW.length]) + "}" + escAss(ch)).join("");
+  if (style.grad && style.grad.length >= 2)
+    return chars.map((ch, i) => "{\\1c" + hexToAss(lerpColor(style.grad[0], style.grad[style.grad.length - 1], chars.length < 2 ? 0 : i / (chars.length - 1))) + "}" + escAss(ch)).join("");
+  return null;
+}
+
 function buildStackedEvents(W, H, grp, grpEnd, style, base) {
   const evs = [];
   const ki = keyIndex(grp.words);
@@ -291,15 +310,39 @@ function buildStackedEvents(W, H, grp, grpEnd, style, base) {
     list.forEach((w, i) => {
       const st = strokeFor(style, px, font);
       const an = sukoonAnim(style, isKeyLine ? "key" : "small", px);
+      const word = applyCase(w.text, style, isKeyLine ? (style.sig ? "upper" : null) : (style.sig ? "title" : null));
+      const yC = y + (isKeyLine ? keyH / 2 : (list === pre ? preH / 2 : postH / 2));
+      // v319 Dollar Hours: keyword ke peeche bare outline $ nishan
+      if (isKeyLine && style.bgSym) {
+        evs.push(makeEvent(W, {
+          start: Math.max(0, w.start - an.pre), end: grpEnd,
+          word: style.bgSym + "   " + style.bgSym + "   " + style.bgSym,
+          px: px * 1.45, font: "Archivo", italic: false, weight: 900,
+          color: "#7dd3fc", alpha: 0, x: ln[i].cx, yCenter: yC,
+          fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
+          outline: Math.max(2, px * 0.03), outlineColor: "#7dd3fc", outlineAlpha: 0.45,
+          shadow: 0, layer: 0,
+        }));
+      }
+      const premKey = isKeyLine && style.prem;
       evs.push(makeEvent(W, {
         start: Math.max(0, w.start - an.pre), end: grpEnd,
-        word: applyCase(w.text, style, isKeyLine ? (style.sig ? "upper" : null) : (style.sig ? "title" : null)),
-        px, font, italic: false, weight: isKeyLine ? null : 600,
-        color, x: ln[i].cx,
-        yCenter: y + (isKeyLine ? keyH / 2 : (list === pre ? preH / 2 : postH / 2)),
+        word, richText: premKey ? letterRichText(word, style) : null,
+        px, font, italic: premKey ? !!style.italic : false,
+        weight: premKey ? (style.weight || 900) : (isKeyLine ? null : 600),
+        color, x: ln[i].cx, yCenter: yC,
         fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
         scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
-        outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
+        outline: st.bord, outlineAlpha: st.alpha,
+        shadow: style.shadow === false ? 0
+          : premKey && style.glow ? Math.max(2, px * 0.09)
+          : premKey && style.deepShadow ? Math.max(2, px * 0.07)
+          : premKey && style.min ? Math.max(1, px * 0.025)
+          : st.shad,
+        shadowColor: premKey && style.glow ? style.accent : "#000000",
+        shadowAlpha: premKey && style.glow ? 0.85
+          : premKey && style.deepShadow ? 0.95 : undefined,
+        layer: premKey ? 1 : 0,
       }));
     });
   }

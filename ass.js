@@ -66,20 +66,24 @@ function applyCase(text, style, forceCase) {
 function charFactor(font, ch) {
   const isUpper = ch >= "A" && ch <= "Z";
   const isDigit = ch >= "0" && ch <= "9";
-  if (SCRIPT_FONTS[font]) return isUpper ? 0.66 : 0.58;
-  if (CONDENSED_FONTS[font]) return isUpper ? 0.54 : 0.50;
-  if (isDigit) return 0.56;
-  return isUpper ? 0.66 : 0.52;
+  /* v345: asal ink naap kar factor — Playfair uppercase ~0.44px/harf,
+     purana 0.66 estimate lafzon ko 55-160px phaila deta tha */
+  if (/Playfair|Cormorant|DM Serif|Cinzel|Georgia/.test(font || "")) return isUpper ? 0.47 : 0.42;
+  if (SCRIPT_FONTS[font]) return isUpper ? 0.52 : 0.46;
+  if (font === "Archivo Black") return isUpper ? 0.68 : 0.56;
+  if (CONDENSED_FONTS[font]) return isUpper ? 0.46 : 0.42;
+  if (isDigit) return 0.54;
+  return isUpper ? 0.58 : 0.48;
 }
 function estimateWidth(text, px, font) {
   let w = 0;
   for (const ch of String(text)) {
     const cp = ch.codePointAt(0);
     if (cp >= 0x064b && cp <= 0x065f || cp === 0x0670 || cp >= 0x06d6 && cp <= 0x06ed) continue; // tashkeel
-    if (cp >= 0x0600 && cp <= 0x06ff) { w += 0.34 * px; continue; } /* v343 Nastaliq ink */
+    if (cp >= 0x0600 && cp <= 0x06ff) { w += 0.22 * px; continue; } /* v345 Nastaliq ink */
     w += charFactor(font, ch) * px;
   }
-  return w * 1.06;
+  return w; /* v345 estimate asal ink ke qareeb, lafz phailen nahi */
 }
 
 // Ek line ko center mein lagao: har lafz ka center-x nikalo.
@@ -657,7 +661,30 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
   return evs;
 }
 
+/* v345: Roman Urdu block words-per-line ke hisaab se chhote blocks mein —
+   pehle poora scene (14-15 lafz) ek block tha, post line screen se bahar
+   phail jati thi aur alfaaz ki tarteeb bigar jati thi. Ab har block
+   max wordsPerLine lafz, keyword beech mein, pehle wale oopar, baad
+   wale neeche — asal jumle wali tarteeb. */
 function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
+  if (style.arabic || grp.words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
+    return buildQuranBlock(W, H, grp, grpEnd, style, gi, meta);
+  const per = Math.max(1, Math.min(10, Math.round(style.wordsPerLine || 5)));
+  const ws = grp.words;
+  if (ws.length <= per) return buildQuranBlock(W, H, grp, grpEnd, style, gi, meta);
+  const nc = Math.ceil(ws.length / per), bs = Math.floor(ws.length / nc), rm = ws.length % nc;
+  const evs = []; let at = 0;
+  for (let c = 0; c < nc; c++) {
+    const sz = bs + (c < rm ? 1 : 0);
+    const chunk = ws.slice(at, at + sz); at += sz;
+    const sub = { words: chunk, start: chunk[0].start, end: chunk[chunk.length - 1].end };
+    const nextStart = at < ws.length ? ws[at].start : null;
+    const subEnd = nextStart ? Math.max(sub.start + 0.2, nextStart - 0.12) : grpEnd;
+    evs.push(...buildQuranBlock(W, H, sub, subEnd, style, gi + c, meta));
+  }
+  return evs;
+}
+function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
   const words = grp.words;
   if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
     return buildArabicLineEvents(W, H, grp, grpEnd, style, meta);
@@ -665,10 +692,10 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   const lay = style.qLayers || {};
   const L = { main: lay.main !== false, small: lay.small !== false, urdu: lay.urdu !== false };
   const qScale = style.sizeMul * (style.aspect === "16:9" ? 0.74 : 1);
-  const topPx = W * (style.qt || 0.045) * qScale;
+  let topPx = W * (style.qt || 0.045) * qScale;
   const postPx0 = W * (style.qb || 0.036) * qScale;
   let scriptPx = W * (style.qs || 0.175) * qScale;
-  const gapTop = W * 0.024 * qScale;
+  const gapTop = W * 0.045 * qScale * 0.34; /* v345 tight gap */
   const paletteQ = style.qcyc || ["#FB3238", "#FF8604", "#F5A9C6"];
   const accentQ = style.quranCycle === false ? style.accent : paletteQ[gi % paletteQ.length];
   // keyword: client scoring ka mirror
@@ -676,33 +703,27 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   words.forEach((w, i) => {
     const c = clean(w), len = c.length;
     if (len < 4 || (CONNECTORS[c] && !(style.art && c === "allah")) || VERB_ONLY[c]) return; // v303 art: Allah keyword
-    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - 5) * 0.22 + (style.art && c === "allah" ? 4 : 0);
+    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - (words.length - 1) / 2) * 0.22 + (style.art && c === "allah" ? 4 : 0);
     if (words[i + 1] && VERB_NEXT[clean(words[i + 1])]) score += 2;
     if (score > bestQ) { bestQ = score; kiQ = i; }
   });
   if (kiQ < 0) kiQ = words.length - 1;
+  /* v345: pre = keyword se pehle wale, post = baad wale — asal tarteeb.
+     Script lafz sirf pre mein se, idhar udhar displacement khatam. */
+  let preWords = words.slice(0, kiQ), postWords = words.slice(kiQ + 1);
   let scriptWord = null;
   const scriptFirst = { jo: 1, keh: 1, albatta: 1 };
-  words.forEach((w, i) => { if (!scriptWord && i !== kiQ && scriptFirst[clean(w)]) scriptWord = w; });
-  if (!scriptWord) words.forEach((w, i) => {
+  preWords.forEach((w) => { if (!scriptWord && scriptFirst[clean(w)]) scriptWord = w; });
+  if (!scriptWord) preWords.forEach((w) => {
     const c = clean(w);
-    if (!scriptWord && i !== kiQ && CONNECTORS[c] && c !== "allah" && c !== "hai" && c !== "tha" && c !== "thi") scriptWord = w;
+    if (!scriptWord && CONNECTORS[c] && c !== "allah" && c !== "hai" && c !== "tha" && c !== "thi") scriptWord = w;
   });
-  const restQ = words.filter((w, i) => i !== kiQ);
-  const preCount = restQ.length >= 7 ? 4 : Math.max(1, Math.ceil(restQ.length / 2));
-  let preWords = restQ.slice(0, preCount), postWords = restQ.slice(preCount);
-  if (scriptWord && preWords.indexOf(scriptWord) < 0 && preWords.length) {
-    const displaced = preWords[preWords.length - 1];
-    preWords = preWords.slice(0, preWords.length - 1);
-    preWords.splice(Math.min(1, preWords.length), 0, scriptWord);
-    postWords.unshift(displaced);
-  }
   // v295 layers: small band ho to sirf Urdu lafz upar; urdu band ho to
   // script lafz chhota Roman ban kar line mein rehta hai
   preWords = preWords.filter((w) => L.small || (L.urdu && w === scriptWord));
   if (!L.small) postWords = [];
   const smallFont = style.font3 || "Archivo";
-  const cxQ = W * (style.qx || 0.5); // v303 artistic block center
+  const cxQ = W / 2; /* v345 full centre, qx offset se line left phailti thi */
   const smallCase = style.art ? "title" : "upper";
   const smallWeight = style.weight3 || 800;
   // keyword size: width -> qkw, cap qk
@@ -717,15 +738,15 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   }
   // top line shrink (script size)
   let preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, smallCase), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
-  while (preWords.length > 1 && scriptPx > topPx * 1.6 && preW > W * 0.94) {
-    scriptPx -= 4;
+  while (preWords.length > 1 && preW > W * 0.92 && (scriptPx > topPx * 1.6 || topPx > 24)) {
+    if (scriptPx > topPx * 1.6) scriptPx -= 4; else topPx -= 2;
     preW = preWords.reduce((s, w) => s + estimateWidth(w === scriptWord ? applyCase(w.text, style, "title") : applyCase(w.text, style, smallCase), w === scriptWord ? scriptPx : topPx, w === scriptWord ? (style.font2 || "Great Vibes") : smallFont), 0) + gapTop * Math.max(0, preWords.length - 1);
   }
   // post lines: wrap
   let postPx = postPx0;
   function buildPost(pxv) {
     const lines = [[]];
-    const gapQ = pxv * 0.38;
+    const gapQ = pxv * 0.30; /* v345 tight */
     postWords.forEach((w) => {
       const it = { text: applyCase(w.text, style, smallCase) };
       const cur = lines[lines.length - 1];

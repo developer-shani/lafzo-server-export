@@ -220,7 +220,7 @@ function motionAnim(grp, grpEnd, wordStart) {
   return {
     pre: 0, fadeMs: fade,
     fadeOutMs: 220, motionEnd: lineEnd,
-    dy: 0, scaleFrom: 0.94 + 0.06 * p,
+    dy: 0, scaleFrom: 0.90 + 0.10 * p /* v341 */,
     scaleMs: Math.max(50, Math.round((lineEnd - startAt) * 1000)),
     blurFrom: 0, anchorMid: true,
   };
@@ -592,7 +592,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
         if (e <= s) return;
         const evStart = isFirst ? s + 0.02 : s;
         const mScaleFrom = motionAr
-          ? 0.94 + 0.06 * Math.max(0, Math.min(1, (evStart - lineStart) / mDurAr)) : 1;
+          ? 0.90 + 0.10 * Math.max(0, Math.min(1, (evStart - lineStart) / mDurAr)) : 1;
         const mScaleMs = motionAr ? Math.max(50, Math.round((mEndAr - evStart) * 1000)) : 0;
         const mFadeIn = motionAr ? mFadeAr : 400;
         const mFadeOut = 220;

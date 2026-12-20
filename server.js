@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.18-railway"; // 1.4.18: caption sequential fade hard gap (purani line agli se 0.12s pehle gayab, nayi +0.02s baad) + Arabic ink-width slot // 1.4.17: scene na ho to FULL BLACK background (0x000000, pehle 0x0a0908 warm dark tha) // 1.4.16: storage-safe export (crf19 maxrate 8M, file chhoti, phone storage na bhare) // 1.4.15: caption overlay fix sequential fade (purani line agli se pehle fade out, crossfade khatam) // 1.4.14: Sukoon Motion caption animation cloud par bhi (line 94%->100% scale, fade in/out, Arabic+Roman+Studio) + mode faisla preview jaisa // 1.4.13: film color palette / Color Match grade cloud par bhi (Studio + Quran scenes, captions se pehle, preview shader wali hi math) // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.19-railway"; /* v341 transparent WebM VP9 alpha (background na ho to sirf captions overlay, Quran+Studio) + Sukoon Motion 90-100 */ // 1.4.18: caption sequential fade hard gap (purani line agli se 0.12s pehle gayab, nayi +0.02s baad) + Arabic ink-width slot // 1.4.17: scene na ho to FULL BLACK background (0x000000, pehle 0x0a0908 warm dark tha) // 1.4.16: storage-safe export (crf19 maxrate 8M, file chhoti, phone storage na bhare) // 1.4.15: caption overlay fix sequential fade (purani line agli se pehle fade out, crossfade khatam) // 1.4.14: Sukoon Motion caption animation cloud par bhi (line 94%->100% scale, fade in/out, Arabic+Roman+Studio) + mode faisla preview jaisa // 1.4.13: film color palette / Color Match grade cloud par bhi (Studio + Quran scenes, captions se pehle, preview shader wali hi math) // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -134,14 +134,32 @@ function parseTimeToSec(t) {
   return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
 }
 
+/* v341 transparent ASS graph: libass frame alpha opaque kar deta hai,
+   is liye captions black aur white dono par render karke asal alpha
+   hisaab se nikala jata hai (corner alpha 0 test se verify).
+   Inputs: [0:v]=black color, [1:v]=white color. Output: [v] yuva420p.
+   RGB black-render se aata hai (semi kinare halke gehre = shadow jaisa). */
+function transparentAssGraph(assPath, fontsDir, fadeSt, fadeDur) {
+  const ass = "ass=" + escapeFilterPath(assPath) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : "");
+  const fade = (fadeDur > 0)
+    ? ",format=rgba,fade=t=out:st=" + fadeSt.toFixed(3) + ":d=" + fadeDur.toFixed(3) + ":alpha=1"
+    : "";
+  return "[0:v]format=rgba," + ass + ",fps=30,split=2[blk][blk2];" +
+    "[1:v]format=rgba," + ass + ",fps=30[wht];" +
+    "[blk]extractplanes=r+g+b[pr][pg][pb];" +
+    "[blk2]extractplanes=b[bb];[wht]extractplanes=b[wb];" +
+    "[bb][wb]blend=all_expr='255-(B-A)'[pa];" +
+    "[pg][pb][pr][pa]mergeplanes=0x00102030:gbrap" + fade + ",format=yuva420p[v]";
+}
+
 function startRender(job) {
   const p = jobPaths(job.id);
   const meta = job.meta;
-  const settings = Object.assign({ aspect: "9:16", quality: "1080", green: false, loudnorm: false }, meta.settings || {});
+  const settings = Object.assign({ aspect: "9:16", quality: "1080", green: false, transparent: false, loudnorm: false }, meta.settings || {});
   job.status = "rendering";
   job.progress = 0;
   const t0 = Date.now();
-  log("render start", job.id, "aspect", settings.aspect, "quality", settings.quality, "green", !!settings.green);
+  log("render start", job.id, "aspect", settings.aspect, "quality", settings.quality, "green", !!settings.green, "transparent", !!settings.transparent);
 
   (async () => {
     try {
@@ -155,7 +173,7 @@ function startRender(job) {
 
       // 2. Input probe (green mode mein video nahi hota)
       let duration = 0, hasAudio = false, inW = 0, inH = 0;
-      if (!settings.green) {
+      if (!settings.green && !settings.transparent) {
         const probe = await ffprobe(p.video);
         const vs = probe.streams.find((s) => s.codec_type === "video");
         const as = probe.streams.find((s) => s.codec_type === "audio");
@@ -174,7 +192,8 @@ function startRender(job) {
 
       // 3. ffmpeg command
       const vf = [];
-      if (!settings.green) {
+      if (settings.transparent) vf.push("format=rgba");
+      if (!settings.green && !settings.transparent) {
         vf.push("scale=" + W + ":" + H + ":force_original_aspect_ratio=increase");
         vf.push("crop=" + W + ":" + H);
         const gf = gradeFilter(settings.grade); // 1.4.13 film palette, captions se pehle
@@ -182,11 +201,13 @@ function startRender(job) {
       }
       vf.push("ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : ""));
       vf.push("fps=30");
-      // libass full-range (yuvj420p) deta hai — phone-safe limited range
-      // yuv420p mein wapas lao (AGENTS.md: yuv444p/yuvj ne phone par rang kharab kiye)
-      vf.push("scale=in_range=pc:out_range=tv,format=yuv420p");
+      if (settings.transparent) vf.push("format=yuva420p"); /* v341 alpha */
+      else vf.push("scale=in_range=pc:out_range=tv,format=yuv420p");
       const args = ["-y"];
-      if (settings.green) {
+      if (settings.transparent) {
+        args.push("-f", "lavfi", "-i", "color=c=black:s=" + W + "x" + H + ":r=30:d=" + duration.toFixed(2));
+        args.push("-f", "lavfi", "-i", "color=c=white:s=" + W + "x" + H + ":r=30:d=" + duration.toFixed(2));
+      } else if (settings.green) {
         const bg = (settings.bgColor || "#00b140").replace("#", "0x");
         args.push("-f", "lavfi", "-i", "color=c=" + bg + ":s=" + W + "x" + H + ":r=30:d=" + duration.toFixed(2));
       } else {
@@ -197,27 +218,40 @@ function startRender(job) {
         // (CapCut bina-audio file reject kar deta hai — client jaisa)
         args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
       }
-      args.push("-filter_complex",
-        "[0:v]" + vf.join(",") + "[v]" + (hasAudio ? ";[0:a]" + (settings.loudnorm ? "loudnorm=I=-16:TP=-1.5:LRA=11," : "") + "aresample=48000[a]" : ";[1:a]aresample=48000[a]"),
-        "-map", "[v]", "-map", "[a]",
-        "-c:v", "libx264", "-preset", X264_PRESET,
-        "-crf", "19", "-maxrate", "8M", "-bufsize", "16M", "-r", "30",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-        "-t", String(duration),
-        "-movflags", "+faststart",
-        p.out);
+      if (settings.transparent) {
+        args.push("-filter_complex",
+          transparentAssGraph(p.ass, fontsDir, 0, 0) + ";[2:a]aresample=48000[a]",
+          "-map", "[v]", "-map", "[a]");
+      } else {
+        args.push("-filter_complex",
+          "[0:v]" + vf.join(",") + "[v]" + (hasAudio ? ";[0:a]" + (settings.loudnorm ? "loudnorm=I=-16:TP=-1.5:LRA=11," : "") + "aresample=48000[a]" : ";[1:a]aresample=48000[a]"),
+          "-map", "[v]", "-map", "[a]");
+      }
+      const outPath = settings.transparent ? p.out.replace(/\.mp4$/, ".webm") : p.out;
+      job.outFile = outPath;
+      if (settings.transparent) {
+        args.push("-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "3M",
+          "-auto-alt-ref", "0", "-deadline", "good", "-cpu-used", "4", "-r", "30",
+          "-c:a", "libopus", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+          "-t", String(duration), outPath);
+      } else {
+        args.push("-c:v", "libx264", "-preset", X264_PRESET,
+          "-crf", "19", "-maxrate", "8M", "-bufsize", "16M", "-r", "30",
+          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+          "-t", String(duration), "-movflags", "+faststart", p.out);
+      }
 
       await runFfmpeg(args, duration, (prog) => { job.progress = prog; });
       job.renderMs = Date.now() - t0;
 
       // 4. Output verify
-      const outProbe = await ffprobe(p.out);
+      const outProbe = await ffprobe(job.outFile || p.out);
       const ovs = outProbe.streams.find((s) => s.codec_type === "video");
       const oas = outProbe.streams.find((s) => s.codec_type === "audio");
       const outDur = parseFloat(outProbe.format.duration || 0);
       if (!ovs || ovs.width !== W || ovs.height !== H) throw new Error("output size ghalat: " + (ovs ? ovs.width + "x" + ovs.height : "no video"));
       if (!oas) throw new Error("output mein audio nahi");
-      job.outputBytes = fs.statSync(p.out).size;
+      job.outputBytes = fs.statSync(job.outFile || p.out).size;
       // input delete karo (disk bachao — Cloud Run ephemeral disk)
       try { fs.unlinkSync(p.video); } catch (e) {}
       job.status = "done";
@@ -306,6 +340,7 @@ function startQuranRender(job) {
       const built = buildAss(meta);
       fs.writeFileSync(p.ass, built.ass);
       const W = 1080, H = 1920;
+      const transparentQ = !!(meta.settings && meta.settings.transparent); /* v341 */
       const groups = (meta.groups || []).filter((g) => g && isFinite(g.start));
       if (!groups.length) throw new Error("groups nahi hain");
       // segments timeline ko poora tile karein (gap = pichla scene chalta rahe)
@@ -317,6 +352,8 @@ function startQuranRender(job) {
           sceneIndex: (g.sceneIndex == null ? -1 : +g.sceneIndex) };
       }).filter((x) => x.end > x.start);
       if (!segs.length) throw new Error("segments nahi bane");
+      /* v341 transparent: ek hi transparent source, scene/xfade nahi */
+      if (transparentQ) { segs.length = 1; segs[0].start = 0; segs[0].end = duration; segs[0].sceneIndex = -1; }
       const args = ["-y"];
       const filters = [];
       // v290 fade/mix voice ke hisab se: transition voice/ayat ke
@@ -349,6 +386,9 @@ function startQuranRender(job) {
         if (sc && file && fs.existsSync(file)) {
           if (sc.kind === "img") args.push("-loop", "1", "-t", dur, "-i", file);
           else args.push("-stream_loop", "-1", "-t", dur, "-i", file);
+        } else if (transparentQ) {
+          args.push("-f", "lavfi", "-t", dur, "-i", "color=c=black:s=" + W + "x" + H + ":r=30");
+          args.push("-f", "lavfi", "-t", dur, "-i", "color=c=white:s=" + W + "x" + H + ":r=30");
         } else {
           args.push("-f", "lavfi", "-t", dur, "-i", "color=c=0x000000:s=" + W + "x" + H + ":r=30");
         }
@@ -361,9 +401,9 @@ function startQuranRender(job) {
           ? gradeFilter(meta.settings && meta.settings.grade, sc.gradeSrc) : null;
         filters.push("[" + i + ":v]scale=" + W + ":" + H + ":force_original_aspect_ratio=increase,crop=" + W + ":" + H +
           (gf ? "," + gf : "") +
-          ",fps=30,setsar=1,trim=end_frame=" + frames + ",setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p[s" + i + "]");
+          ",fps=30,setsar=1,trim=end_frame=" + frames + ",setpts=PTS-STARTPTS,settb=AVTB,format=" + (transparentQ ? "rgba" : "yuv420p") + "[s" + i + "]");
       });
-      const audioIdx = segs.length;
+      const audioIdx = transparentQ ? 2 : segs.length;
       const hasAudio = fs.existsSync(p.audio) && fs.statSync(p.audio).size > 1000;
       if (hasAudio) args.push("-i", p.audio);
       else args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
@@ -388,26 +428,39 @@ function startQuranRender(job) {
       let fadeSt = Math.max(lastWordEnd, duration - 1.0);
       if (duration - fadeSt < 0.5) fadeSt = Math.max(0, duration - 0.5);
       const fadeDur = Math.max(0.01, duration - fadeSt);
-      filters.push("[cat]ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : "") +
-        ",fps=30,fade=t=out:st=" + fadeSt.toFixed(3) + ":d=" + fadeDur.toFixed(3) +
-        ",scale=in_range=pc:out_range=tv,format=yuv420p[v]");
+      if (transparentQ) {
+        filters.length = 0;
+        filters.push(transparentAssGraph(p.ass, fontsDir, fadeSt, fadeDur));
+      } else {
+        filters.push("[cat]ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : "") +
+          ",fps=30,fade=t=out:st=" + fadeSt.toFixed(3) + ":d=" + fadeDur.toFixed(3) +
+          ",scale=in_range=pc:out_range=tv,format=yuv420p[v]");
+      }
       filters.push("[" + audioIdx + ":a]aresample=48000,apad,atrim=0:" + duration.toFixed(3) +
         ",afade=t=out:st=" + Math.max(0, duration - 0.15).toFixed(3) + ":d=0.15[a]");
-      args.push("-filter_complex", filters.join(";"),
-        "-map", "[v]", "-map", "[a]",
-        "-c:v", "libx264", "-preset", X264_PRESET,
-        "-crf", "19", "-maxrate", "8M", "-bufsize", "16M", "-r", "30",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-        "-t", duration.toFixed(3), "-movflags", "+faststart", p.out);
+      args.push("-filter_complex", filters.join(";"), "-map", "[v]", "-map", "[a]");
+      const outPathQ = transparentQ ? p.out.replace(/\.mp4$/, ".webm") : p.out;
+      job.outFile = outPathQ;
+      if (transparentQ) {
+        args.push("-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "3M",
+          "-auto-alt-ref", "0", "-deadline", "good", "-cpu-used", "4", "-r", "30",
+          "-c:a", "libopus", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+          "-t", duration.toFixed(3), outPathQ);
+      } else {
+        args.push("-c:v", "libx264", "-preset", X264_PRESET,
+          "-crf", "19", "-maxrate", "8M", "-bufsize", "16M", "-r", "30",
+          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+          "-t", duration.toFixed(3), "-movflags", "+faststart", p.out);
+      }
       job.duration = duration;
       await runFfmpeg(args, duration, (prog) => { job.progress = prog; });
       job.renderMs = Date.now() - t0;
-      const outProbe = await ffprobe(p.out);
+      const outProbe = await ffprobe(job.outFile || p.out);
       const ovs = outProbe.streams.find((x) => x.codec_type === "video");
       const oas = outProbe.streams.find((x) => x.codec_type === "audio");
       if (!ovs || ovs.width !== W || ovs.height !== H) throw new Error("output size ghalat");
       if (!oas) throw new Error("output mein audio nahi");
-      job.outputBytes = fs.statSync(p.out).size;
+      job.outputBytes = fs.statSync(job.outFile || p.out).size;
       // inputs delete (disk bachao), output download ke liye rakho
       try { fs.unlinkSync(p.audio); } catch (e) {}
       (meta.scenes || []).forEach((sc, i) => { try { fs.unlinkSync(scenePath(job.id, i, sc.ext)); } catch (e) {} });
@@ -903,10 +956,12 @@ const server = http.createServer(async (req, res) => {
       if (!job || job.kind !== "quran") return sendJson(res, 404, { error: "job nahi mila" });
       if (job.status !== "done") return sendJson(res, 409, { error: "abhi tayyar nahi (" + job.status + ")" });
       const p = quranPaths(job.id);
-      const st = fs.statSync(p.out);
-      res.writeHead(200, Object.assign({ "Content-Type": "video/mp4", "Content-Length": st.size,
-        "Content-Disposition": 'attachment; filename="quran-reel-' + job.id + '.mp4"' }, CORS_HEADERS));
-      return fs.createReadStream(p.out).pipe(res);
+      const _qf = job.outFile || p.out;
+      const st = fs.statSync(_qf);
+      const _qtr = !!(job.meta && job.meta.settings && job.meta.settings.transparent);
+      res.writeHead(200, Object.assign({ "Content-Type": _qtr ? "video/webm" : "video/mp4", "Content-Length": st.size,
+        "Content-Disposition": 'attachment; filename="quran-' + (_qtr ? "captions-transparent-overlay-" : "reel-") + job.id + (_qtr ? ".webm" : ".mp4") + '"' }, CORS_HEADERS));
+      return fs.createReadStream(_qf).pipe(res);
     }
 
     if (req.method === "POST" && url.pathname === "/export") {
@@ -921,12 +976,12 @@ const server = http.createServer(async (req, res) => {
       if (meta.words.length > 5000) return sendJson(res, 400, { error: "zyada lafz (max 5000)" });
       const job = newJob(meta);
       log("job created", job.id, "words", meta.words.length, "layout", (meta.style || {}).layout || "phrase");
-      if (meta.settings && meta.settings.green) {
+      if (meta.settings && (meta.settings.green || meta.settings.transparent)) {
         // Green export: video nahi chahiye — color background se render
         job.status = "queued";
         queue.push(job);
         pumpQueue();
-        return sendJson(res, 200, { jobId: job.id, uploadUrl: null, status: job.status, note: "green — no video upload needed" });
+        return sendJson(res, 200, { jobId: job.id, uploadUrl: null, status: job.status, note: "green/transparent — no video upload needed" });
       }
       return sendJson(res, 200, { jobId: job.id, uploadUrl: "/export/" + job.id + "/video", status: job.status });
     }
@@ -972,13 +1027,15 @@ const server = http.createServer(async (req, res) => {
       if (!job) return sendJson(res, 404, { error: "job nahi mila" });
       if (job.status !== "done") return sendJson(res, 409, { error: "abhi tayyar nahi (status " + job.status + ")" });
       const p = jobPaths(job.id);
-      const st = fs.statSync(p.out);
+      const _sf = job.outFile || p.out;
+      const st = fs.statSync(_sf);
+      const _tr = !!(job.meta && job.meta.settings && job.meta.settings.transparent);
       res.writeHead(200, Object.assign({
-        "Content-Type": "video/mp4",
+        "Content-Type": _tr ? "video/webm" : "video/mp4",
         "Content-Length": st.size,
-        "Content-Disposition": 'attachment; filename="lafzo-export-' + job.id + '.mp4"',
+        "Content-Disposition": 'attachment; filename="lafzo-export-' + job.id + (_tr ? '.webm' : '.mp4') + '"',
       }, CORS_HEADERS));
-      return fs.createReadStream(p.out).pipe(res);
+      return fs.createReadStream(_sf).pipe(res);
     }
 
     return sendJson(res, 404, { error: "not found" });

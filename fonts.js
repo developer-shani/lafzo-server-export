@@ -98,7 +98,11 @@ const FALLBACK_FONT = "DejaVu Sans";
 
 function mapFont(name) {
   if (!name) return FALLBACK_FONT;
-  if (/^QCF2\d+$/.test(name)) return name; // King Fahad Complex V2 per-page glyph font
+  // King Fahad Complex V2 per-page glyph font: asal family naam
+  // QCF2 + 3-digit page hai (p1.ttf = "QCF2001"), QCF21 likhne se
+  // libass font nahi dhoond pata tha aur ghalat glyph banta tha.
+  const qcf = /^QCF2(\d+)$/.exec(name);
+  if (qcf) return "QCF2" + String(+qcf[1]).padStart(3, "0");
   return FONT_MAP[name] || FALLBACK_FONT;
 }
 

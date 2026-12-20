@@ -149,11 +149,14 @@ function makeEvent(W, o) {
   // o: {start,end,word,px,font,italic,weight,color,x,yCenter,fadeMs,alpha,outline,shadow}
   // v310 sukoon: fadeOutMs, dy (halki slide), scaleFrom, blurFrom, colorTo
   const tags = [];
-  tags.push("\\an8");
+  // v330 Sukoon Motion: centre anchor (\an5) — lafz apne centre se
+  // bara hota hai, jagah nahi hilti. Baaki animations \an8 waisi.
+  tags.push(o.anchorMid ? "\\an5" : "\\an8");
   const yTop = o.yCenter - o.px * 0.5;
-  if (o.dy) tags.push("\\move(" + Math.round(o.x) + "," + Math.round(yTop + o.dy) + "," +
-    Math.round(o.x) + "," + Math.round(yTop) + ",0," + Math.round(o.fadeMs || 550) + ")");
-  else tags.push("\\pos(" + Math.round(o.x) + "," + Math.round(yTop) + ")");
+  const yAnchor = o.anchorMid ? o.yCenter : yTop;
+  if (o.dy) tags.push("\\move(" + Math.round(o.x) + "," + Math.round(yAnchor + o.dy) + "," +
+    Math.round(o.x) + "," + Math.round(yAnchor) + ",0," + Math.round(o.fadeMs || 550) + ")");
+  else tags.push("\\pos(" + Math.round(o.x) + "," + Math.round(yAnchor) + ")");
   if (o.fadeMs > 0 || o.fadeOutMs > 0)
     tags.push("\\fad(" + Math.round(o.fadeMs || 0) + "," + Math.round(o.fadeOutMs || 0) + ")");
   tags.push("\\fn" + mapFont(o.font));
@@ -165,7 +168,7 @@ function makeEvent(W, o) {
   if (o.scaleFrom && o.scaleFrom !== 1) {
     const sc0 = Math.round(o.scaleFrom * 1000) / 10;
     tags.push("\\fscx" + sc0 + "\\fscy" + sc0);
-    tags.push("\\t(0," + Math.round(o.fadeMs || 550) + ",\\fscx100\\fscy100)");
+    tags.push("\\t(0," + Math.round(o.scaleMs || o.fadeMs || 550) + ",\\fscx100\\fscy100)");
   }
   const r1 = (x) => Math.round((x || 0) * 10) / 10;
   tags.push("\\bord" + r1(o.outline));
@@ -176,7 +179,8 @@ function makeEvent(W, o) {
   } else if (o.blur) tags.push("\\blur" + r1(o.blur));
   tags.push("\\shad" + r1(o.shadow));
   if (o.shadow) tags.push("\\4c" + hexToAss(o.shadowColor || "#000000", o.shadowAlpha == null ? 0.55 : o.shadowAlpha));
-  return "Dialogue: " + (o.layer || 0) + "," + assTime(o.start) + "," + assTime(o.end) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + (o.richText || escAss(o.word));
+  const evEnd = o.motionEnd && o.end > o.motionEnd ? o.motionEnd : o.end;
+  return "Dialogue: " + (o.layer || 0) + "," + assTime(o.start) + "," + assTime(evEnd) + ",Lafzo,,0,0,0,,{" + tags.join("") + "}" + (o.richText || escAss(o.word));
 }
 
 // Outline/shadow client ke mutabiq: stroke toggle / contrast / quran.
@@ -200,8 +204,31 @@ function strokeFor(style, px, font) {
 // chhota .55s, script .65s, keyword .8s, bolne se .18s pehle shuru,
 // purani line .45s fade-out. capAnim: slide=Sukoon (default),
 // fade=sirf fade, pop=Halka Pop.
-function sukoonAnim(style, kind, px) {
-  const mode = style.anim === "slideup" ? "slideup" : (style.capAnim || (style.layout === "quran" ? "slide" : style.anim) || "slide");
+// v330 Sukoon Motion ke number client jaisay: scale 94%->100% line ke
+// end tak, fade 420ms capped (line ka 30% se zyada nahi).
+function motionAnim(grp, grpEnd, wordStart) {
+  const gs = grp ? grp.start : (wordStart || 0);
+  const ge = grp ? grp.end : gs + 2;
+  const lineEnd = ge + 0.42; // fade out awaz ke baad, agli line se crossfade
+  const dur = Math.max(0.2, lineEnd - gs);
+  const fade = Math.round(Math.min(420, Math.max(120, dur * 300)));
+  const startAt = Math.max(0, (wordStart == null ? gs : wordStart) - 0.18);
+  const p = Math.max(0, Math.min(1, (startAt - (gs - 0.15)) / (dur + 0.15))); // linear: ASS \t linear hai, segments seamless rahein
+  return {
+    pre: 0.18, fadeMs: fade,
+    fadeOutMs: fade, motionEnd: lineEnd,
+    dy: 0, scaleFrom: 0.94 + 0.06 * p,
+    scaleMs: Math.max(50, Math.round((lineEnd - startAt) * 1000)),
+    blurFrom: 0, anchorMid: true,
+  };
+}
+function sukoonAnim(style, kind, px, grp, grpEnd, wordStart) {
+  // v330: Quran layout par user ki capAnim choice, baaki layouts par
+  // style ki apni anim — preview jaisa hi faisla.
+  const mode = style.layout === "quran"
+    ? (style.capAnim || "slide")
+    : (style.anim || "slide");
+  if (mode === "motion") return motionAnim(grp, grpEnd, wordStart);
   const mul = style.fadeMul == null ? 1 : +style.fadeMul;
   const base = kind === "key" ? 800 : kind === "script" ? 650 : kind === "phrase" ? 520 : 550;
   const fadeMs = Math.round(base * mul);
@@ -239,7 +266,7 @@ function buildPhraseEvents(W, H, grp, grpEnd, style, base) {
     const wFont = isKey ? style.font2 : font;
     let wPx = isKey ? px * (SCRIPT_FONTS[wFont] ? 1.55 : 1.3) : px;
     const st = strokeFor(style, wPx, wFont);
-    const an = sukoonAnim(style, isKey ? "key" : "phrase", wPx);
+    const an = sukoonAnim(style, isKey ? "key" : "phrase", wPx, grp, grpEnd, w.start);
     evs.push(makeEvent(W, {
       start: Math.max(0, w.start - an.pre), end: grpEnd,
       word: applyCase(w.text, style, null),
@@ -247,7 +274,7 @@ function buildPhraseEvents(W, H, grp, grpEnd, style, base) {
       weight: isKey ? null : style.weight,
       color: isKey ? style.accent : style.color,
       x: line[i].cx, yCenter: cy, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
-      dy: an.dy, scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
+      dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
       outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
     }));
   });
@@ -309,7 +336,7 @@ function buildStackedEvents(W, H, grp, grpEnd, style, base) {
   function emit(list, ln, px, font, color, isKeyLine) {
     list.forEach((w, i) => {
       const st = strokeFor(style, px, font);
-      const an = sukoonAnim(style, isKeyLine ? "key" : "small", px);
+      const an = sukoonAnim(style, isKeyLine ? "key" : "small", px, grp, grpEnd, w.start);
       const word = applyCase(w.text, style, isKeyLine ? (style.sig ? "upper" : null) : (style.sig ? "title" : null));
       const yC = y + (isKeyLine ? keyH / 2 : (list === pre ? preH / 2 : postH / 2));
       // v319 Dollar Hours: keyword ke peeche bare outline $ nishan
@@ -332,7 +359,7 @@ function buildStackedEvents(W, H, grp, grpEnd, style, base) {
         weight: premKey ? (style.weight || 900) : (isKeyLine ? null : 600),
         color, x: ln[i].cx, yCenter: yC,
         fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
-        scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
+        scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
         outline: st.bord, outlineAlpha: st.alpha,
         shadow: style.shadow === false ? 0
           : premKey && style.glow ? Math.max(2, px * 0.09)
@@ -376,12 +403,12 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
   function emit(list, ln, pxv, font, color, yCenter) {
     list.forEach((w, i) => {
       const st = strokeFor(style, pxv, font);
-      const an = sukoonAnim(style, "phrase", pxv);
+      const an = sukoonAnim(style, "phrase", pxv, grp, grpEnd, w.start);
       evs.push(makeEvent(W, {
         start: Math.max(0, w.start - an.pre), end: grpEnd, word: applyCase(w.text, style, null),
         px: pxv, font, italic: style.italic, weight: style.weight, color,
         x: ln[i].cx, yCenter, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
-        dy: an.dy, scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
+        dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
         outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
       }));
     });
@@ -549,8 +576,22 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       if (lineEnd <= lineStart) return;
       const activeEnd = ai + 1 < line.length ? eff[chunk[ai + 1]] : lineEndRaw;
       const gold = style.arColor === "gold";
+      // v330 Arabic Sukoon Motion: poori line 94%->100%, fade in/out
+      // line par; har segment ka initial scale uniform line progress
+      // par — saare lafz barabar size, highlight sirf rang.
+      const motionAr = style.capAnim === "motion" || style.anim === "motion";
+      const chunkEndAr = words[chunk[chunk.length - 1]].end;
+      const mEndAr = chunkEndAr + 0.42;
+      const mDurAr = Math.max(0.2, mEndAr - lineStart);
+      const mFadeAr = Math.round(Math.min(420, Math.max(120, mDurAr * 300)));
       const emit = (s, e, on, isFirst, isLast) => {
         if (e <= s) return;
+        const evStart = isFirst ? Math.max(0, s - (motionAr ? 0.15 : 0.35)) : s;
+        const mScaleFrom = motionAr
+          ? 0.94 + 0.06 * Math.max(0, Math.min(1, (evStart - (lineStart - 0.15)) / (mDurAr + 0.15))) : 1;
+        const mScaleMs = motionAr ? Math.max(50, Math.round((mEndAr - evStart) * 1000)) : 0;
+        const mFadeIn = motionAr ? mFadeAr : 650;
+        const mFadeOut = motionAr ? mFadeAr : 450;
         const drawPx = px; // v286 highlight sirf rang, bara/upar jump nahi
         const m = v2WordMetrics(meta, w, drawPx);
         // v285: libass V2 glyph ko ASS fontsize ke ~0.475 guna render
@@ -564,8 +605,9 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           // glyph, blur, halka neeche) — ASS ka apna shadow sakht
           // hota hai, ye layer usay soft perfect banati hai.
           evs.push(makeEvent(W, {
-            start: isFirst ? Math.max(0, s - 0.35) : s, end: e, layer: 0,
-            fadeMs: isFirst ? 650 : 0, fadeOutMs: isLast ? 450 : 0,
+            start: evStart, end: e, layer: 0,
+            fadeMs: isFirst ? mFadeIn : 0, fadeOutMs: isLast ? mFadeOut : 0,
+            scaleFrom: mScaleFrom, scaleMs: mScaleMs, anchorMid: motionAr, motionEnd: motionAr && isLast ? mEndAr : null,
             word: w.code,
             px: fs,
             font: "QCF2" + w.page, italic: false, weight: 400,
@@ -576,8 +618,9 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           }));
         }
         evs.push(makeEvent(W, {
-          start: isFirst ? Math.max(0, s - 0.35) : s, end: e, layer: 1,
-          fadeMs: isFirst ? 650 : 0, fadeOutMs: isLast ? 450 : 0,
+          start: evStart, end: e, layer: 1,
+          fadeMs: isFirst ? mFadeIn : 0, fadeOutMs: isLast ? mFadeOut : 0,
+          scaleFrom: mScaleFrom, scaleMs: mScaleMs, anchorMid: motionAr, motionEnd: motionAr && isLast ? mEndAr : null,
           word: w.code,
           px: fs,
           font: "QCF2" + w.page, italic: false, weight: 400,
@@ -709,7 +752,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
       x += it.width + gapTop;
       const isScript = it.w === scriptWord && (style.art || L.urdu);
       const st = strokeFor(style, it.px, it.font);
-      const an = sukoonAnim(style, isScript ? "script" : "small", it.px);
+      const an = sukoonAnim(style, isScript ? "script" : "small", it.px, grp, grpEnd, it.w.start);
       evs.push(makeEvent(W, {
         start: Math.max(0, it.w.start - an.pre), end: grpEnd,
         word: it.text, px: it.px, font: it.font, italic: false,
@@ -717,31 +760,31 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
         color: isScript ? accentQ : (style.art ? "#ffffff" : (style.color || "#ffffff")),
         x: cx, yCenter: topCenterY - (isScript ? scriptPx * 0.13 : 0),
         fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
-        scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
+        scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
         outline: 0, shadow: st.shad,
       }));
     });
     // v303 art: Urdu layer script ke oopar chhota sa
     if (style.art && L.urdu && scriptWord && urduWord(scriptWord.text)) {
-      const anU = sukoonAnim(style, "script", scriptPx * 0.55);
+      const anU = sukoonAnim(style, "script", scriptPx * 0.55, grp, grpEnd, scriptWord.start);
       evs.push(makeEvent(W, {
         start: Math.max(0, scriptWord.start - anU.pre), end: grpEnd,
         word: urduWord(scriptWord.text), px: scriptPx * 0.55, font: "Noto Nastaliq Urdu", italic: false,
         weight: 500, color: accentQ, x: cxQ, yCenter: topCenterY - scriptPx * 0.62,
         fadeMs: anU.fadeMs, fadeOutMs: anU.fadeOutMs, dy: anU.dy,
-        scaleFrom: anU.scaleFrom, blurFrom: anU.blurFrom,
+        scaleFrom: anU.scaleFrom, scaleMs: anU.scaleMs, anchorMid: anU.anchorMid, motionEnd: anU.motionEnd, blurFrom: anU.blurFrom,
         outline: 0, shadow: Math.max(1, scriptPx * 0.04),
       }));
     }
   }
   // keyword event (v295 main layer)
-  const anK = sukoonAnim(style, "key", keyPx);
+  const anK = sukoonAnim(style, "key", keyPx, grp, grpEnd, words[kiQ].start);
   if (L.main) evs.push(makeEvent(W, {
     start: Math.max(0, words[kiQ].start - anK.pre), end: grpEnd,
     word: keyText, px: keyPx, font: style.font, italic: false,
     weight: style.weight, color: style.color || "#ffffff",
     x: cxQ, yCenter: cyQ, fadeMs: anK.fadeMs, fadeOutMs: anK.fadeOutMs,
-    dy: anK.dy, scaleFrom: anK.scaleFrom, blurFrom: anK.blurFrom, alpha: 0.92,
+    dy: anK.dy, scaleFrom: anK.scaleFrom, scaleMs: anK.scaleMs, anchorMid: anK.anchorMid, motionEnd: anK.motionEnd, blurFrom: anK.blurFrom, alpha: 0.92,
     outline: 0, shadow: Math.max(1, keyPx * 0.045),
   }));
   // post lines events
@@ -752,13 +795,13 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
       // postWords mein tartib se word object (lines wrap hone par bhi sahi)
       const wObj = postWords[bpQ.lines.slice(0, li).reduce((a, l) => a + l.length, 0) + i];
       const st = strokeFor(style, postPx, smallFont);
-      const an = sukoonAnim(style, "small", postPx);
+      const an = sukoonAnim(style, "small", postPx, grp, grpEnd, wObj.start);
       evs.push(makeEvent(W, {
         start: Math.max(0, wObj.start - an.pre), end: grpEnd,
         word: it.text, px: postPx, font: smallFont, italic: false,
         weight: smallWeight, color: style.art ? "#ffffff" : (style.color || "#ffffff"),
         x: ln[i].cx, yCenter, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
-        dy: an.dy, scaleFrom: an.scaleFrom, blurFrom: an.blurFrom,
+        dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
         outline: 0, shadow: st.shad,
       }));
     });

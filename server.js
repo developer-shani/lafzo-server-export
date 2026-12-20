@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.12-railway"; // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.13-railway"; // 1.4.13: film color palette / Color Match grade cloud par bhi (Studio + Quran scenes, captions se pehle, preview shader wali hi math) // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -177,6 +177,8 @@ function startRender(job) {
       if (!settings.green) {
         vf.push("scale=" + W + ":" + H + ":force_original_aspect_ratio=increase");
         vf.push("crop=" + W + ":" + H);
+        const gf = gradeFilter(settings.grade); // 1.4.13 film palette, captions se pehle
+        if (gf) vf.push(gf);
       }
       vf.push("ass=" + escapeFilterPath(p.ass) + (fontsDir ? ":fontsdir=" + escapeFilterPath(fontsDir) : ""));
       vf.push("fps=30");
@@ -353,7 +355,12 @@ function startQuranRender(job) {
         // 1.4.6: exact frame count + ek hi timebase har input par,
         // warna xfade par frame phat-ta / ghalat scene ghus jata tha
         const frames = Math.max(1, Math.round(parseFloat(dur) * 30));
+        // 1.4.13 film palette har asal scene par (khali black scene par
+        // nahi — preview mein bhi grade sirf scene drawable par lagta hai)
+        const gf = (sc && file && fs.existsSync(file))
+          ? gradeFilter(meta.settings && meta.settings.grade, sc.gradeSrc) : null;
         filters.push("[" + i + ":v]scale=" + W + ":" + H + ":force_original_aspect_ratio=increase,crop=" + W + ":" + H +
+          (gf ? "," + gf : "") +
           ",fps=30,setsar=1,trim=end_frame=" + frames + ",setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p[s" + i + "]");
       });
       const audioIdx = segs.length;
@@ -417,6 +424,37 @@ function startQuranRender(job) {
       pumpQueue();
     }
   })();
+}
+
+// 1.4.13 film palette / Color Match grade: client preview shader wali
+// exact math (ratio/shift clamp, intensity curve, brightness, soft
+// rolloff) per-channel lutrgb expression mein. Captions (ass) se PEHLE
+// lagta hai, is liye captions ke rang nahi badalte. grade na ho to null.
+function gradeFilter(grade, srcOverride) {
+  if (!grade || typeof grade !== "object") return null;
+  const arr = (a, d) => (Array.isArray(a) && a.length === 3 && a.every((v) => isFinite(+v)))
+    ? a.map(Number) : d;
+  const src = srcOverride && srcOverride.mean ? srcOverride : grade.src;
+  const srcMean = arr(src && src.mean, [0.45, 0.45, 0.45]);
+  const srcStd = arr(src && src.std, [0.22, 0.22, 0.22]);
+  const refMean = arr(grade.ref && grade.ref.mean, srcMean);
+  const refStd = arr(grade.ref && grade.ref.std, srcStd);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const inten = grade.ref ? clamp(+grade.intensity || 0, 0, 1) : 0;
+  const bright = clamp(+grade.brightness || 0, -50, 50);
+  if (!inten && !bright) return null;
+  const k = Math.pow(inten, 1.25) * 0.78;
+  const mul = 1 + (bright / 200) * 1.6;
+  const parts = [0, 1, 2].map((ch) => {
+    const ratio = clamp(refStd[ch] / Math.max(srcStd[ch], 0.02), 0.78, 1.28);
+    const shift = clamp(refMean[ch] - srcMean[ch], -0.16, 0.16);
+    const A = 1 - k + k * ratio;
+    const B = k * (srcMean[ch] + shift - ratio * srcMean[ch]);
+    const expr = "255*(0*st(0\\,clip(" + mul.toFixed(6) + "*(" + A.toFixed(6) +
+      "*val/255+" + B.toFixed(6) + ")\\,0\\,1))+ld(0)*0.78+0.22*ld(0)*ld(0)*(3-2*ld(0)))";
+    return "rgb"[ch] + "='" + expr + "'";
+  });
+  return "format=gbrp,lutrgb=" + parts.join(":");
 }
 
 function escapeFilterPath(p) {

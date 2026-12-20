@@ -24,6 +24,9 @@ function urduWord(t){const k=String(t||"").toLowerCase().replace(/[^a-z]/g,"");r
 const SCRIPT_FONTS = { "Great Vibes": 1, Allura: 1, "Pinyon Script": 1, "Alex Brush": 1, "Dancing Script": 1, Sacramento: 1, Parisienne: 1, Caveat: 1, Kalam: 1, "Shadows Into Light": 1, Pacifico: 1 };
 const CONDENSED_FONTS = { Anton: 1, "Bebas Neue": 1, Oswald: 1, "Barlow Condensed": 1, "Archivo Black": 1, "Archivo Narrow": 1 };
 
+/* v343: katay Roman lafz (mhrban/szaoar) sahi spelling par — client jaisa map */
+const ROMAN_FIX={mhrban:"meharban",nhaiit:"nihayat",szaoar:"sazawar",prordgar:"parwardigar",khda:"khuda",tarif:"tareef",trh:"tarah",rhm:"reham",rhmt:"rehmat",qiamt:"qayamat",malk:"maalik",hakm:"haakim",ibadt:"ibadat",mdd:"madad",mangty:"mangte",sedha:"seedha",rasth:"rasta",dkha:"dikha",inam:"inaam",frmaya:"farmaya",ghzb:"ghazab",gmrah:"gumrah",nazl:"naazil",ktab:"kitaab",hdayt:"hidayat",mtqi:"muttaqi",ghib:"ghaib",nmaz:"namaz",qaim:"qaim",rzq:"rizq",khrch:"kharch",akhart:"aakhirat",iqin:"yaqeen",kamiab:"kamyab",kafr:"kaafir",azab:"azaab",drdnak:"dardnaak",mnafq:"munafiq",fsad:"fasaad",zmin:"zameen",asman:"aasman",aslah:"islaah",krny:"karne",walo:"wale",wqof:"waqoof",janty:"jante",momn:"momin",shitan:"shaitan",akily:"akele",mzaq:"mazaaq",araty:"urate",mhlt:"mohlat",srkshi:"sarkashi",bhtkty:"bhatakte",gmrahi:"gumrahi",khridi:"khareedi",tjart:"tijarat",nfa:"nafa",jlai:"jalai",roshni:"roshni",andhira:"andhera",bhry:"behre",gongy:"goonge",andhy:"andhe",wapsi:"wapsi",barsh:"barish",bjli:"bijli",grj:"garaj",mot:"maut",dr:"dar",qrib:"qareeb",ankhin:"aankhein",achkny:"uchakne",chmk:"chamak",chlty:"chalte",khry:"khare",taqt:"taaqat",smaat:"samaat",bsart:"basarat",qadr:"qaadir",logo:"logo",pida:"paida",bcho:"bacho",bchona:"bichhauna",brsaya:"barsaya",shrik:"shareek",thhrao:"thehrao",shk:"shak",bndy:"bande",sort:"surat",msl:"misal",mddgar:"madadgar",schy:"sachche",indhn:"eendhan",insan:"insaan",pthr:"patthar",tiar:"tayyar",jnt:"jannat",bagh:"baagh",nhrin:"nehrin",bhti:"behti",pakiza:"pakeeza",biwian:"biwiyan",rhin:"rahen",msal:"misal",bian:"bayan",shrmata:"sharmata",mchhr:"machhar",fasq:"faasiq",ahd:"ehad",torty:"torte",qta:"qata",hkm:"hukum",jorny:"jorne",kfr:"kufr",mrda:"murda",znda:"zinda",lotay:"lotaye",tmam:"tamaam",alm:"ilm",frshton:"farishton",khlifa:"khalifa",khon:"khoon",bhay:"bahaye",tsbih:"tasbeeh",tqdis:"taqdees",skhay:"sikhaye",pish:"pesh",sjda:"sajda",ablis:"iblees",ankar:"inkaar",tkbr:"takabbur",khao:"khao",drkht:"darakht",zalm:"zaalim",phsla:"phisla",nkala:"nikala",dshmn:"dushman",thkana:"thikana",mdt:"muddat",klmat:"kalimaat",toba:"tauba",qbol:"qabool",pairvi:"pairvi",khf:"khauf",ghm:"gham",jhthlaya:"jhutlaya",nshanian:"nishaniyan",dozkh:"dozakh",asrail:"israel",namt:"naimat",iad:"yaad",pora:"poora",dro:"daro",haq:"haq",batl:"baatil",mlao:"milao",chhpao:"chhupao",zkat:"zakat",rko:"ruku",niki:"neki",bhol:"bhool",aql:"aqal",sbr:"sabr",mshkl:"mushkil",bhari:"bhaari",aajizi:"aajizi",mlaqat:"mulaqaat",fzilt:"fazeelat",bdla:"badla",sfarsh:"sifarish",njat:"nijaat",fraon:"firaun",skht:"sakht",biton:"beton",aurton:"aurton",azmaish:"azmaish",smndr:"samandar",ghrq:"gharq",mosi:"musa",chalis:"chalees",ratin:"raatein",bchhra:"bachhra",maaf:"maaf",shkr:"shukr",frqan:"furqan",qom:"qaum",janon:"jaanon",qtl:"qatal",badl:"badal",saia:"saya",sloa:"salwa",nafrmani:"nafarmani",bsti:"basti",dakhl:"daakhil",drwazy:"darwaze",gnah:"gunah",bkhsh:"bakhsh",ankhon:"aankhon",prd:"parda",brha:"bara",chhota:"chhota",lmba:"lamba",oncha:"ooncha",nicha:"neecha",nrm:"naram",grm:"garam",thnda:"thanda",roshn:"roshan",tarik:"taareek",scha:"sachcha",jhota:"jhoota",nik:"nek",pak:"paak",napak:"napaak",hlal:"halaal",hram:"haraam",wajib:"waajib",frz:"farz",snt:"sunnat",zkr:"zikr",tlaot:"tilawat",qran:"quran",hdith:"hadees",rsol:"rasool",shaba:"sahaba",amt:"ummat",din:"deen",aslam:"islam",mslman:"musalman",msjd:"masjid",azan:"azaan",roza:"roza",haj:"hajj",amra:"umrah",jhad:"jihad",shhid:"shaheed",alm:"aalim",astad:"ustaad",shagrd:"shaagird",mhbt:"mohabbat",nfrt:"nafrat",ghsa:"ghussa",khshi:"khushi",dkh:"dukh",skh:"sukh",aram:"aaraam",tklif:"takleef",bimari:"bimari",sht:"sehat",alaj:"ilaaj",dwa:"dawa",shfa:"shifa",zndgi:"zindagi",qbr:"qabar",hshr:"hashar",jhnm:"jahannum",srat:"siraat",mizan:"meezan",hsab:"hisaab",amal:"aamaal",swab:"sawaab",mafi:"maafi",astghfar:"astaghfaar",mghfrt:"maghfirat",fzl:"fazal",krm:"karam",hsan:"ehsaan",ansaf:"insaaf",adl:"adal",zlm:"zulm",jhot:"jhoot",wada:"waada",amant:"amanat",khianat:"khayanat",sdqa:"sadqa",khirat:"khairaat",mal:"maal",dolt:"daulat",ghrbt:"ghurbat",amir:"ameer",ghrib:"ghareeb",mskin:"miskeen",itim:"yateem",biwa:"bewa",mzloom:"mazloom",badshah:"badshah",hkumt:"hukumat",mlk:"mulk",shhr:"sheher",gaon:"gaon",ghr:"ghar",drwaza:"darwaza",diwar:"deewar",sorj:"sooraj",chand:"chaand",stary:"sitaare",hawa:"hawa",pani:"pani",mitti:"mitti",phol:"phool",phl:"phal",nhr:"nehar",dria:"darya",pahad:"pahaar",wadi:"waadi",mnzl:"manzil",sfr:"safar",msafr:"musafir",sathi:"saathi",dost:"dost",bhai:"bhai",bhn:"behan",bap:"baap",bita:"beta",biti:"beti",biwi:"biwi",shhr:"shohar",bcha:"bachcha",bzrg:"buzurg",jwan:"jawaan",borha:"boorha",aurt:"aurat",mrd:"mard",admi:"aadmi",log:"log",jmat:"jamaat",groh:"giroh",bndgi:"bandagi",bnda:"banda",krta:"karta",krti:"karti",krty:"karte",hota:"hota",hoti:"hoti",hoty:"hote",ata:"aata",ati:"aati",jata:"jata",jati:"jati",dita:"deta",lita:"leta",khta:"kehta",khti:"kehti",kha:"kaha",rhta:"rehta",rhti:"rehti",lgta:"lagta",lgti:"lagti",chahty:"chahte",skta:"sakta",skti:"sakti",skty:"sakte",wla:"wala",wli:"wali",jisa:"jaisa",jisi:"jaisi",atna:"itna",atni:"itni",jtna:"jitna",abhi:"abhi",kbhi:"kabhi",hmisha:"hamesha",shaid:"shayad",waqai:"waqai",blkl:"bilkul",tqriban:"taqreeban",asl:"asal",mtlb:"matlab",wja:"wajah",baton:"baaton",logon:"logon",dikh:"dekh",son:"sun",bol:"bol",rin:"rahen",krlo:"kar lo",krdo:"kar do",dikhain:"dekhein",sonain:"sunein",btaein:"bataein",rkho:"rakho",rkha:"rakha",chlo:"chalo",chla:"chala",kholo:"kholo",bnd:"band",khla:"khula",khosh:"khush",naraz:"naraz",prishan:"pareshan",msla:"masla",hal:"hal",swal:"sawal",jwab:"jawab",khbr:"khabar",khani:"kahani",sal:"saal",mhina:"mahina",hfta:"hafta",sbh:"subah",sham:"shaam",dophr:"dopahar",waldin:"walidain",bcha:"bacha",bchon:"bachon",walda:"walida",mohabbat:"mohabbat",mohbbat:"mohabbat",rehman:"rehman",raheem:"raheem",rheem:"raheem",rhim:"raheem",rahman:"rehman",bismillah:"bismillah",bsm:"bism",alhamd:"alhamd",hamd:"hamd",sirat:"siraat",mustaqeem:"mustaqeem",mstaqim:"mustaqeem",maghdoob:"maghdoob",mghdoob:"maghdoob",zaaleen:"zaaleen",zalin:"zaaleen",daleen:"zaaleen"};
+function fixRomanWord(t){const m=String(t||"").match(/^([^A-Za-z]*)([A-Za-z']+)([^A-Za-z]*)$/);if(!m)return t;const c=m[2].toLowerCase();return ROMAN_FIX[c]?m[1]+ROMAN_FIX[c]+m[3]:t;}
 function clean(w) { return (w.text || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
@@ -73,7 +76,7 @@ function estimateWidth(text, px, font) {
   for (const ch of String(text)) {
     const cp = ch.codePointAt(0);
     if (cp >= 0x064b && cp <= 0x065f || cp === 0x0670 || cp >= 0x06d6 && cp <= 0x06ed) continue; // tashkeel
-    if (cp >= 0x0600 && cp <= 0x06ff) { w += 0.46 * px; continue; }
+    if (cp >= 0x0600 && cp <= 0x06ff) { w += 0.34 * px; continue; } /* v343 Nastaliq ink */
     w += charFactor(font, ch) * px;
   }
   return w * 1.06;
@@ -228,12 +231,13 @@ function motionAnim(grp, grpEnd, wordStart) {
 function sukoonAnim(style, kind, px, grp, grpEnd, wordStart) {
   // v330: Quran layout par user ki capAnim choice, baaki layouts par
   // style ki apni anim — preview jaisa hi faisla.
-  const mode = style.layout === "quran"
+  let mode = style.layout === "quran"
     ? (style.capAnim || "slide")
     : (style.anim || "slide");
+  if (mode === "mix") mode = ["motion", "slideup", "fade", "pop"][(((grp && grp._gi) || 0) % 4 + 4) % 4]; /* v343 Mix Motion */
   if (mode === "motion") return motionAnim(grp, grpEnd, wordStart);
   const mul = style.fadeMul == null ? 1 : +style.fadeMul;
-  const base = kind === "key" ? 800 : kind === "script" ? 650 : kind === "phrase" ? 520 : 550;
+  const base = kind === "key" ? 450 : kind === "script" ? 500 : kind === "phrase" ? 420 : 380; /* v343 tez saaf fade */
   const fadeMs = Math.round(base * mul);
   if (fadeMs < 20) return { pre: 0, fadeMs: 0, fadeOutMs: 220, dy: 0, scaleFrom: 1, blurFrom: 0 };
   const dy = mode === "fade" ? 0
@@ -583,7 +587,8 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       // v330 Arabic Sukoon Motion: poori line 94%->100%, fade in/out
       // line par; har segment ka initial scale uniform line progress
       // par — saare lafz barabar size, highlight sirf rang.
-      const motionAr = style.capAnim === "motion" || style.anim === "motion";
+      const _animArC = (style.capAnim === "mix" || style.anim === "mix") ? ["motion","slideup","fade","pop"][((ci % 4) + 4) % 4] : (style.capAnim || style.anim);
+      const motionAr = _animArC === "motion";
       const chunkEndAr = words[chunk[chunk.length - 1]].end;
       const mEndAr = nextChunk ? Math.min(chunkEndAr + 0.42, lineEnd) : chunkEndAr + 0.42;
       const mDurAr = Math.max(0.2, mEndAr - lineStart);
@@ -616,7 +621,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
             px: fs,
             font: "QCF2" + w.page, italic: false, weight: 400,
             color: "#000000", alpha: 0.55,
-            x: cxA, yCenter: cyA + px * 0.045, dy: isFirst && style.capAnim === "slideup" ? 46 : 0,
+            x: cxA, yCenter: cyA + px * 0.045, dy: isFirst && _animArC === "slideup" ? 46 : isFirst && _animArC === "pop" ? 10 : 0,
             outline: 0, blur: Math.max(2, px * 0.07),
             shadow: 0,
           }));
@@ -635,7 +640,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           colorTo: gold && on ? "#FFD97A" : (gold && s >= activeEnd && start < activeEnd ? "#FFFFFF" : null),
           alpha: 1,
           // ink center slot center par — advance center ka farq hatao
-          x: cxA, yCenter: cyA, dy: isFirst && style.capAnim === "slideup" ? 46 : 0,
+          x: cxA, yCenter: cyA, dy: isFirst && _animArC === "slideup" ? 46 : isFirst && _animArC === "pop" ? 10 : 0,
           outline: 0, blur: 0,
           shadow: gold ? Math.max(1, px * 0.035) : Math.max(1.5, px * 0.04),
           shadowAlpha: gold ? 0.72 : 0.92,
@@ -744,7 +749,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
     const items = preWords.map((w) => {
       const isScript = w === scriptWord && (style.art || L.urdu);
       const uw = isScript && !style.art ? urduWord(w.text) : null;
-      const px = isScript ? (uw ? scriptPx * (style.art ? 0.65 : 0.72) : scriptPx) : topPx;
+      const px = isScript ? (uw ? scriptPx * (style.art ? 0.55 : 0.58) : scriptPx) : topPx; /* v343 Urdu slot tang, lafz phailen nahi */
       const font = isScript ? (uw ? "Noto Nastaliq Urdu" : (style.font2 || "Great Vibes")) : smallFont;
       const text = uw || (isScript ? applyCase(w.text, style, "title") : applyCase(w.text, style, smallCase));
       return { w, px, font, text, width: estimateWidth(text, px, font) };
@@ -788,7 +793,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
     word: keyText, px: keyPx, font: style.font, italic: false,
     weight: style.weight, color: style.color || "#ffffff",
     x: cxQ, yCenter: cyQ, fadeMs: anK.fadeMs, fadeOutMs: anK.fadeOutMs,
-    dy: anK.dy, scaleFrom: anK.scaleFrom, scaleMs: anK.scaleMs, anchorMid: anK.anchorMid, motionEnd: anK.motionEnd, blurFrom: anK.blurFrom, alpha: 0.92,
+    dy: anK.dy, scaleFrom: anK.scaleFrom, scaleMs: anK.scaleMs, anchorMid: anK.anchorMid, motionEnd: anK.motionEnd, blurFrom: anK.blurFrom, alpha: 1, /* v343 keyword saaf safed */
     outline: 0, shadow: Math.max(1, keyPx * 0.045),
   }));
   // post lines events
@@ -830,7 +835,7 @@ function buildAss(meta) {
   else { W = settings.quality === "720" ? 720 : 1080; H = settings.quality === "720" ? 1280 : 1920; }
   style.aspect = settings.aspect;
   const words = (meta.words || []).filter((w) => w && w.text).map((w) => ({
-    text: String(w.text), code: w.code || "", page: +w.page || 0, endMark: !!w.endMark,
+    text: fixRomanWord(String(w.text)), code: w.code || "", page: +w.page || 0, endMark: !!w.endMark,
     start: +w.start || 0, end: (+w.end || 0) > (+w.start || 0) ? +w.end : (+w.start || 0) + 0.3, imp: !!w.imp,
   }));
   /* v275 Arabic: sirf Arabic V2 line — Roman/small/script layout band */
@@ -840,11 +845,11 @@ function buildAss(meta) {
   }
   const active = activeWords(words, style);
   const groups = (meta.groups && meta.groups.length)
-    ? meta.groups.map((g) => ({ words: g.words, start: g.start, end: g.end }))
+    ? meta.groups.map((g) => ({ words: (g.words||[]).map((w)=>Object.assign({},w,{text:fixRomanWord(String(w.text||""))})), start: g.start, end: g.end })) /* v343 groups bhi */
     : groupWords(active, style);
   const base = W * 0.082 * (style.size || 1) * style.sizeMul * (style.mode === "important" ? 1.18 : 1) * (settings.aspect === "16:9" ? 0.74 : 1);
   const events = [];
-  groups.forEach((grp, gi) => {
+  groups.forEach((grp, gi) => { grp._gi = gi; /* v343 Mix */
     if (!grp.words || !grp.words.length) return;
     const next = groups[gi + 1];
     const hold = style.layout === "quran" ? 30 : 0.35;

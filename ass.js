@@ -185,8 +185,19 @@ function makeEvent(W, o) {
   tags.push(o.anchorMid ? "\\an5" : "\\an8");
   const yTop = o.yCenter - o.px * 0.5;
   const yAnchor = o.anchorMid ? o.yCenter : yTop;
+  /* v347 Arabic transform: motion mein lafz ki position bhi line
+     centre se scale ho — pehle sirf glyph apne centre se barta tha,
+     line ki chaudai taqreeban waisi rehti thi (335->339px naapa),
+     transform nazar hi nahi aata tha. Ab poori line 90%->100%
+     centre se phailti hai, preview jaisi. */
   if (o.dy) tags.push("\\move(" + Math.round(o.x) + "," + Math.round(yAnchor + o.dy) + "," +
     Math.round(o.x) + "," + Math.round(yAnchor) + ",0," + Math.round(o.fadeMs || 550) + ")");
+  else if (o.scaleFrom && o.scaleFrom !== 1 && o.motionCenterX != null) {
+    const sx = o.motionCenterX + (o.x - o.motionCenterX) * o.scaleFrom;
+    const sy = (o.motionCenterY == null ? yAnchor : o.motionCenterY + (yAnchor - o.motionCenterY) * o.scaleFrom);
+    tags.push("\\move(" + Math.round(sx) + "," + Math.round(sy) + "," +
+      Math.round(o.x) + "," + Math.round(yAnchor) + ",0," + Math.round(o.scaleMs || o.fadeMs || 550) + ")");
+  }
   else tags.push("\\pos(" + Math.round(o.x) + "," + Math.round(yAnchor) + ")");
   if (o.fadeMs > 0 || o.fadeOutMs > 0)
     tags.push("\\fad(" + Math.round(o.fadeMs || 0) + "," + Math.round(o.fadeOutMs || 0) + ")");
@@ -644,6 +655,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
             start: evStart, end: e, layer: 0,
             fadeMs: isFirst ? mFadeIn : 0, fadeOutMs: isLast ? mFadeOut : 0,
             scaleFrom: mScaleFrom, scaleMs: mScaleMs, anchorMid: motionAr, motionEnd: motionAr && isLast ? mEndAr : null,
+            motionCenterX: motionAr ? W / 2 : null, motionCenterY: motionAr ? cyA : null,
             word: w.code,
             px: fs,
             font: "QCF2" + w.page, italic: false, weight: 400,
@@ -657,6 +669,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           start: evStart, end: e, layer: 1,
           fadeMs: isFirst ? mFadeIn : 0, fadeOutMs: isLast ? mFadeOut : 0,
           scaleFrom: mScaleFrom, scaleMs: mScaleMs, anchorMid: motionAr, motionEnd: motionAr && isLast ? mEndAr : null,
+            motionCenterX: motionAr ? W / 2 : null, motionCenterY: motionAr ? cyA : null,
           word: w.code,
           px: fs,
           font: "QCF2" + w.page, italic: false, weight: 400,

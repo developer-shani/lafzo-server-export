@@ -8,7 +8,7 @@
 //   GET  /export/:id/download      -> MP4 file (Content-Disposition: attachment)
 //   GET  /                         -> chhota status page
 // Render: ffmpeg, 1080x1920 (ya aspect ke mutabiq), 30fps, libx264 VBR
-// max 12 Mbps, yuv420p, AAC 192k 48kHz stereo, +faststart. Captions ASS
+// max 8 Mbps, yuv420p, AAC 192k 48kHz stereo, +faststart. Captions ASS
 // (ass.js) se burn hote hain. Audio: original (loudnorm sirf opt-in).
 // Safety: EXPORT_KEY header (x-lafzo-key) — agar env mein set hai to lazmi.
 // Limits: MAX_UPLOAD_MB (default 200), MAX_DURATION_S (default 120),
@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.15-railway"; // 1.4.15: caption overlay fix sequential fade (purani line agli se pehle fade out, crossfade khatam) // 1.4.14: Sukoon Motion caption animation cloud par bhi (line 94%->100% scale, fade in/out, Arabic+Roman+Studio) + mode faisla preview jaisa // 1.4.13: film color palette / Color Match grade cloud par bhi (Studio + Quran scenes, captions se pehle, preview shader wali hi math) // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.16-railway"; // 1.4.16: storage-safe export (crf19 maxrate 8M, file chhoti, phone storage na bhare) // 1.4.15: caption overlay fix sequential fade (purani line agli se pehle fade out, crossfade khatam) // 1.4.14: Sukoon Motion caption animation cloud par bhi (line 94%->100% scale, fade in/out, Arabic+Roman+Studio) + mode faisla preview jaisa // 1.4.13: film color palette / Color Match grade cloud par bhi (Studio + Quran scenes, captions se pehle, preview shader wali hi math) // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -201,7 +201,7 @@ function startRender(job) {
         "[0:v]" + vf.join(",") + "[v]" + (hasAudio ? ";[0:a]" + (settings.loudnorm ? "loudnorm=I=-16:TP=-1.5:LRA=11," : "") + "aresample=48000[a]" : ";[1:a]aresample=48000[a]"),
         "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-preset", X264_PRESET,
-        "-crf", "18", "-maxrate", "12M", "-bufsize", "24M", "-r", "30",
+        "-crf", "19", "-maxrate", "8M", "-bufsize", "16M", "-r", "30",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-t", String(duration),
         "-movflags", "+faststart",
@@ -396,7 +396,7 @@ function startQuranRender(job) {
       args.push("-filter_complex", filters.join(";"),
         "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-preset", X264_PRESET,
-        "-crf", "18", "-maxrate", "12M", "-bufsize", "24M", "-r", "30",
+        "-crf", "19", "-maxrate", "8M", "-bufsize", "16M", "-r", "30",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-t", duration.toFixed(3), "-movflags", "+faststart", p.out);
       job.duration = duration;

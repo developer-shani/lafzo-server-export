@@ -556,11 +556,11 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     const line = chunk.map((i) => words[i]);
     let px = 92 * (Math.max(0.5, Math.min(1.5, style.sizeMul || 0.78)) / 0.78); // v285 default scale kam + size slider
     const layout = () => {
-      const gap = px * 0.16; // v285 saaf word gap — lafz jurte nahi
+      const gap = px * 0.22; // v285 saaf word gap — lafz jurte nahi
       const ms = line.map((w) => v2WordMetrics(meta, w, px));
       // v285: slot font ki asal ADVANCE width par (preview jaisa).
       // Pehle ink*0.62 tha — cloud text preview se aadha chhota aata tha.
-      const widths = ms.map((m) => m.adv); // v286 highlight size wahi
+      const widths = ms.map((m) => Math.max(m.adv, m.ink) + px * 0.06); // v286 highlight size wahi
       const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, line.length - 1);
       return { gap, ms, widths, total };
     };
@@ -573,7 +573,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     const lineEndRaw = nextChunk ? eff[nextChunk[0]] : grpEnd;
     /* v334 overlay fix: purani Arabic line agli se pehle fade out
        mukammal, dono ek sath kabhi nahi */
-    const lineEnd = nextChunk ? lineEndRaw - 0.03 : grpEnd;
+    const lineEnd = nextChunk ? lineEndRaw - 0.12 : grpEnd;
     const lineStart = eff[chunk[0]];
     line.forEach((w, ai) => {
       const start = eff[chunk[ai]];
@@ -590,7 +590,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       const mFadeAr = Math.round(Math.min(350, Math.max(120, mDurAr * 300)));
       const emit = (s, e, on, isFirst, isLast) => {
         if (e <= s) return;
-        const evStart = isFirst ? Math.max(0, s - 0.05) : s;
+        const evStart = isFirst ? s + 0.02 : s;
         const mScaleFrom = motionAr
           ? 0.94 + 0.06 * Math.max(0, Math.min(1, (evStart - lineStart) / mDurAr)) : 1;
         const mScaleMs = motionAr ? Math.max(50, Math.round((mEndAr - evStart) * 1000)) : 0;
@@ -850,7 +850,7 @@ function buildAss(meta) {
     const hold = style.layout === "quran" ? 30 : 0.35;
     /* v334 overlay fix: purani line agli shuru honay se pehle
        khatam (fade out 220ms usi ke andar), crossfade nahi */
-    const grpEnd = next ? Math.max(grp.start + 0.2, next.start - 0.03) : grp.end + hold;
+    const grpEnd = next ? Math.max(grp.start + 0.2, next.start - 0.12) : grp.end + hold;
     let evs = [];
     if (style.layout === "stacked") evs = buildStackedEvents(W, H, grp, grpEnd, style, base);
     else if (style.layout === "twoline") evs = buildTwolineEvents(W, H, grp, grpEnd, style, base);

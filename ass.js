@@ -1,3 +1,4 @@
+// 1.4.15 caption overlay fix: sequential fade, purani line agli se pehle fade out mukammal (crossfade khatam) Arabic+Roman+Studio
 // Lafzo Server Export — captions JSON -> ASS subtitles
 // Client (index.html drawCaptions) ka server-side mirror:
 //  - v310 SUKOON: har lafz bolne se 0.18s pehle halka ubharta hai,
@@ -209,14 +210,16 @@ function strokeFor(style, px, font) {
 function motionAnim(grp, grpEnd, wordStart) {
   const gs = grp ? grp.start : (wordStart || 0);
   const ge = grp ? grp.end : gs + 2;
-  const lineEnd = ge + 0.42; // fade out awaz ke baad, agli line se crossfade
+  // v334 overlay fix: fade out agli line shuru honay se pehle
+  // mukammal (grpEnd = agli start - 0.03), crossfade khatam.
+  const lineEnd = Math.min(ge + 0.42, grpEnd && grpEnd > gs ? grpEnd : ge + 0.42);
   const dur = Math.max(0.2, lineEnd - gs);
-  const fade = Math.round(Math.min(420, Math.max(120, dur * 300)));
-  const startAt = Math.max(0, (wordStart == null ? gs : wordStart) - 0.18);
-  const p = Math.max(0, Math.min(1, (startAt - (gs - 0.15)) / (dur + 0.15))); // linear: ASS \t linear hai, segments seamless rahein
+  const fade = Math.round(Math.min(350, Math.max(120, dur * 300)));
+  const startAt = Math.max(0, wordStart == null ? gs : wordStart);
+  const p = Math.max(0, Math.min(1, (startAt - gs) / dur));
   return {
-    pre: 0.18, fadeMs: fade,
-    fadeOutMs: fade, motionEnd: lineEnd,
+    pre: 0, fadeMs: fade,
+    fadeOutMs: 220, motionEnd: lineEnd,
     dy: 0, scaleFrom: 0.94 + 0.06 * p,
     scaleMs: Math.max(50, Math.round((lineEnd - startAt) * 1000)),
     blurFrom: 0, anchorMid: true,
@@ -232,7 +235,7 @@ function sukoonAnim(style, kind, px, grp, grpEnd, wordStart) {
   const mul = style.fadeMul == null ? 1 : +style.fadeMul;
   const base = kind === "key" ? 800 : kind === "script" ? 650 : kind === "phrase" ? 520 : 550;
   const fadeMs = Math.round(base * mul);
-  if (fadeMs < 20) return { pre: 0, fadeMs: 0, fadeOutMs: 450, dy: 0, scaleFrom: 1, blurFrom: 0 };
+  if (fadeMs < 20) return { pre: 0, fadeMs: 0, fadeOutMs: 220, dy: 0, scaleFrom: 1, blurFrom: 0 };
   const dy = mode === "fade" ? 0
     : mode === "slideup" ? (kind === "key" ? Math.min(72, px * 0.28) : kind === "script" ? 52 : 38)
     : kind === "key" ? Math.min(14, px * 0.07)
@@ -240,7 +243,7 @@ function sukoonAnim(style, kind, px, grp, grpEnd, wordStart) {
   const scaleFrom = mode === "fade" ? 1 : mode === "pop" ? 0.965
     : kind === "key" ? 0.985 : 0.99;
   const blurFrom = kind === "key" ? 3 : kind === "script" ? 2 : 1.2;
-  return { pre: 0.18, fadeMs, fadeOutMs: 450, dy, scaleFrom, blurFrom };
+  return { pre: 0.05, fadeMs, fadeOutMs: 220, dy, scaleFrom, blurFrom };
 }
 
 // ---- layouts -------------------------------------------------------------
@@ -568,8 +571,9 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     line.forEach((w, i) => { x -= lay.widths[i]; centers.push(x + lay.widths[i] / 2); x -= lay.gap; });
     const nextChunk = chunks[ci + 1];
     const lineEndRaw = nextChunk ? eff[nextChunk[0]] : grpEnd;
-    /* v310: purani line .45s fade-out mein ghule, ek dum gayab nahi */
-    const lineEnd = nextChunk ? lineEndRaw + 0.45 : grpEnd;
+    /* v334 overlay fix: purani Arabic line agli se pehle fade out
+       mukammal, dono ek sath kabhi nahi */
+    const lineEnd = nextChunk ? lineEndRaw - 0.03 : grpEnd;
     const lineStart = eff[chunk[0]];
     line.forEach((w, ai) => {
       const start = eff[chunk[ai]];
@@ -581,17 +585,17 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
       // par — saare lafz barabar size, highlight sirf rang.
       const motionAr = style.capAnim === "motion" || style.anim === "motion";
       const chunkEndAr = words[chunk[chunk.length - 1]].end;
-      const mEndAr = chunkEndAr + 0.42;
+      const mEndAr = nextChunk ? Math.min(chunkEndAr + 0.42, lineEnd) : chunkEndAr + 0.42;
       const mDurAr = Math.max(0.2, mEndAr - lineStart);
-      const mFadeAr = Math.round(Math.min(420, Math.max(120, mDurAr * 300)));
+      const mFadeAr = Math.round(Math.min(350, Math.max(120, mDurAr * 300)));
       const emit = (s, e, on, isFirst, isLast) => {
         if (e <= s) return;
-        const evStart = isFirst ? Math.max(0, s - (motionAr ? 0.15 : 0.35)) : s;
+        const evStart = isFirst ? Math.max(0, s - 0.05) : s;
         const mScaleFrom = motionAr
-          ? 0.94 + 0.06 * Math.max(0, Math.min(1, (evStart - (lineStart - 0.15)) / (mDurAr + 0.15))) : 1;
+          ? 0.94 + 0.06 * Math.max(0, Math.min(1, (evStart - lineStart) / mDurAr)) : 1;
         const mScaleMs = motionAr ? Math.max(50, Math.round((mEndAr - evStart) * 1000)) : 0;
-        const mFadeIn = motionAr ? mFadeAr : 650;
-        const mFadeOut = motionAr ? mFadeAr : 450;
+        const mFadeIn = motionAr ? mFadeAr : 400;
+        const mFadeOut = 220;
         const drawPx = px; // v286 highlight sirf rang, bara/upar jump nahi
         const m = v2WordMetrics(meta, w, drawPx);
         // v285: libass V2 glyph ko ASS fontsize ke ~0.475 guna render
@@ -844,8 +848,9 @@ function buildAss(meta) {
     if (!grp.words || !grp.words.length) return;
     const next = groups[gi + 1];
     const hold = style.layout === "quran" ? 30 : 0.35;
-    /* v310: purani line nayi ke saath .45s fade-out mein ghule */
-    const grpEnd = next ? Math.max(next.start, grp.end + 0.05) + 0.45 : grp.end + hold;
+    /* v334 overlay fix: purani line agli shuru honay se pehle
+       khatam (fade out 220ms usi ke andar), crossfade nahi */
+    const grpEnd = next ? Math.max(grp.start + 0.2, next.start - 0.03) : grp.end + hold;
     let evs = [];
     if (style.layout === "stacked") evs = buildStackedEvents(W, H, grp, grpEnd, style, base);
     else if (style.layout === "twoline") evs = buildTwolineEvents(W, H, grp, grpEnd, style, base);

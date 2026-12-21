@@ -1,3 +1,4 @@
+// 1.4.27 Reference Style cloud par bhi (script rang wala lafz + chhote caps + HUGE keyword + neeche jama alfaaz); Arabic waisa hi
 // 1.4.26 Studio aam video Urdu alfaaz Arabic nahi (V2 code/page lazmi), Roman captions cloud par
 // 1.4.25 Roman Urdu MAZA: har lafz alag simt se (left/right/neeche/pop), keyword slide+pop, preview jaisa; Arabic waisa hi
 // 1.4.24 Arabic gap tight (.22->.07) + Bold ON/OFF (arBold, default ON)
@@ -136,7 +137,7 @@ function keyIndex(words) {
 
 // Client groups() ka simplified mirror.
 function groupWords(words, style) {
-  const isQuran = style.layout === "quran";
+  const isQuran = style.layout === "quran" || style.anim === "reference" || style.capAnim === "reference"; /* v352 */
   const g = isQuran ? (style.art ? 7 : 18) : Math.max(1, style.wordsPerLine || style.g || 3);
   const gapLimit = isQuran ? 0.85 : (style.clone ? 0.65 : 0.45);
   const charLimit = isQuran ? (style.art ? 52 : 96) : (style.clone ? 64 : 36);
@@ -894,6 +895,135 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
   return evs;
 }
 
+
+/* v352 REFERENCE STYLE cloud — client acsDrawReference ka mirror:
+   oopar chhote safed caps + ek rang wala script lafz, beech HUGE
+   safed keyword, neeche chhote caps keyword ke left se wrap.
+   Har lafz apne waqt par fade+halki rise, jama rehta hai. */
+const REF_SCRIPT_COLORS = ["#FF3B30", "#FF8604", "#FF5CA8", "#F4C96A"];
+function buildReferenceEvents(W, H, grp, grpEnd, style, gi) {
+  const words = grp.words.map((w) => ({
+    text: String(w.text || "").replace(/[.,!?;:"'،۔؟…()\[\]{}]/g, ""),
+    start: w.start, end: w.end, imp: w.imp,
+  })).filter((w) => w.text);
+  if (!words.length) return [];
+  const eff = (style.layout === "quran" ? (style.sizeMul || 1) / 0.78 : (style.sizeMul || 1)) *
+    (style.aspect === "16:9" ? 0.74 : 1);
+  let ki = -1, best = -1e9;
+  words.forEach((w, i) => {
+    const c = clean(w), len = c.length;
+    if (len < 4 || VERB_ONLY[c]) return;
+    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - (words.length - 1) / 2) * 0.22 +
+      (c === "allah" ? 1.5 : 0) + (w.imp ? 3 : 0);
+    if (words[i + 1] && VERB_NEXT[clean(words[i + 1])]) score += 2;
+    if (score > best) { best = score; ki = i; }
+  });
+  if (ki < 0) ki = words.length - 1;
+  const lay = style.qLayers || {};
+  const showSmall = style.layout !== "quran" || lay.small !== false;
+  const pre = showSmall ? words.slice(0, ki) : [];
+  const post = showSmall ? words.slice(ki + 1) : [];
+  let si = -1, sBest = -1;
+  pre.forEach((w, i) => {
+    const c = clean(w);
+    if (CONNECTORS[c] || c.length < 3) return;
+    const sc = Math.min(c.length, 7) - i * 0.3;
+    if (sc > sBest) { sBest = sc; si = i; }
+  });
+  /* script sirf maani wala lafz */
+  const scriptCol = REF_SCRIPT_COLORS[((gi % 4) + 4) % 4];
+  let smallPx = W * 0.035 * eff, scriptPx = W * 0.080 * eff;
+  const postPx = W * 0.031 * eff;
+  let keyPx = W * 0.155 * eff;
+  const keyText = words[ki].text.toUpperCase();
+  let keyW = estimateWidth(keyText, keyPx, "Anton");
+  if (keyW > W * 0.72) { keyPx *= W * 0.72 / keyW; keyW = estimateWidth(keyText, keyPx, "Anton"); }
+  const textOf = (w, kind) => kind === "script"
+    ? w.text.charAt(0).toUpperCase() + w.text.slice(1).toLowerCase()
+    : w.text.toUpperCase();
+  const fontOf = (kind) => kind === "script" ? "Great Vibes" : kind === "key" ? "Anton" : "Archivo";
+  function preItems(sp, scp) {
+    return pre.map((w, i) => {
+      const kind = i === si ? "script" : "small";
+      const px = kind === "script" ? scp : sp;
+      return { w, kind, px, text: textOf(w, kind), width: estimateWidth(textOf(w, kind), px, fontOf(kind)) };
+    });
+  }
+  let gap = smallPx * 0.5, items = preItems(smallPx, scriptPx);
+  let preW = items.reduce((a, it) => a + it.width, 0) + gap * Math.max(0, items.length - 1);
+  if (preW > W * 0.92 && preW > 0) {
+    const f = W * 0.92 / preW; smallPx *= f; scriptPx *= f; gap *= f;
+    items = preItems(smallPx, scriptPx);
+    preW = items.reduce((a, it) => a + it.width, 0) + gap * Math.max(0, items.length - 1);
+  }
+  const leftX = Math.max(W * 0.07, W / 2 - keyW / 2);
+  const wrapW = Math.min(W * 0.86, W - leftX - W * 0.06);
+  const postGap = postPx * 0.5;
+  const postLines = [[]];
+  post.forEach((w) => {
+    const it = { w, kind: "post", px: postPx, text: textOf(w, "post"), width: estimateWidth(textOf(w, "post"), postPx, "Archivo") };
+    const cur = postLines[postLines.length - 1];
+    const curW = cur.reduce((a, x) => a + x.width, 0) + postGap * Math.max(0, cur.length);
+    if (cur.length && curW + it.width > wrapW) postLines.push([it]); else cur.push(it);
+  });
+  const lines = post.length ? postLines : [];
+  const preH = pre.length ? (si >= 0 ? scriptPx * 0.92 : smallPx * 1.3) : 0;
+  const keyH = keyPx * 0.96, postH = lines.length * postPx * 1.5;
+  const gapPK = pre.length ? smallPx * 0.35 : 0, gapKP = lines.length ? postPx * 0.55 : 0;
+  const totalH = preH + gapPK + keyH + gapKP + postH;
+  let cy = clamp(style.posY == null ? 0.45 : style.posY, 0.05, 0.95) * H;
+  cy = Math.max(totalH / 2 + H * 0.07, Math.min(H - totalH / 2 - H * 0.05, cy));
+  const top = cy - totalH / 2;
+  const evs = [];
+  function push(w, kind, px, text, x, yCenter) {
+    evs.push(makeEvent(W, {
+      start: Math.max(0, w.start - 0.03), end: grpEnd,
+      word: text, px, font: fontOf(kind), italic: false,
+      weight: kind === "post" || kind === "small" ? 800 : null,
+      color: kind === "script" ? scriptCol : "#FFFFFF",
+      x, yCenter, fadeMs: kind === "key" ? 360 : 280, fadeOutMs: 220,
+      dy: 10, scaleFrom: kind === "key" ? 0.96 : 1, scaleMs: 360,
+      anchorMid: kind === "key", blurFrom: 0, outline: 0,
+      shadow: kind === "script" ? px * 0.10 : Math.min(14, px * 0.09),
+      shadowColor: kind === "script" ? scriptCol : "#000000",
+      shadowAlpha: kind === "script" ? 0.55 : 0.85,
+    }));
+  }
+  let scriptCx = null;
+  if (pre.length) {
+    let x = W / 2 - preW / 2;
+    const preCy = top + preH / 2;
+    items.forEach((it) => {
+      const cx = x + it.width / 2;
+      if (it.kind === "script") scriptCx = cx;
+      push(it.w, it.kind, it.px, it.text, cx,
+        it.kind === "script" ? preCy + scriptPx * 0.04 : preCy + smallPx * 0.18);
+      x += it.width + gap;
+    });
+    if (style.layout === "quran" && lay.urdu !== false && si >= 0 && urduWord(pre[si].text)) {
+      evs.push(makeEvent(W, {
+        start: Math.max(0, pre[si].start - 0.03), end: grpEnd,
+        word: urduWord(pre[si].text), px: 52 * eff, font: "Noto Nastaliq Urdu",
+        weight: 500, color: scriptCol, x: scriptCx == null ? W / 2 : scriptCx,
+        yCenter: top - 30 * eff, fadeMs: 280, fadeOutMs: 220, dy: 10,
+        outline: 0, shadow: 8, shadowAlpha: 0.8,
+      }));
+    }
+  }
+  push(words[ki], "key", keyPx, keyText, W / 2, top + preH + gapPK + keyH / 2);
+  let py = top + preH + gapPK + keyH + gapKP + postPx * 0.75;
+  lines.forEach((line) => {
+    let x = leftX;
+    line.forEach((it) => {
+      /* makeEvent centre anchor hai — left align ke liye cx do */
+      push(it.w, "post", postPx, it.text, x + it.width / 2, py);
+      x += it.width + postGap;
+    });
+    py += postPx * 1.5;
+  });
+  return evs;
+}
+
 // ---- main ----------------------------------------------------------------
 function buildAss(meta) {
   const style = Object.assign({
@@ -933,7 +1063,11 @@ function buildAss(meta) {
        khatam (fade out 220ms usi ke andar), crossfade nahi */
     const grpEnd = next ? Math.max(grp.start + 0.2, next.start - 0.12) : grp.end + hold;
     let evs = [];
-    if (style.layout === "stacked") evs = buildStackedEvents(W, H, grp, grpEnd, style, base);
+    const _isArGrp = grp.words.length && grp.words.filter((w) => w.code && w.page).length >= Math.ceil(grp.words.length / 2);
+    if (!_isArGrp && (style.anim === "reference" || style.capAnim === "reference") &&
+        !(style.layout === "quran" && style.qLayers && style.qLayers.main === false))
+      evs = buildReferenceEvents(W, H, grp, grpEnd, style, gi); /* v352 */
+    else if (style.layout === "stacked") evs = buildStackedEvents(W, H, grp, grpEnd, style, base);
     else if (style.layout === "twoline") evs = buildTwolineEvents(W, H, grp, grpEnd, style, base);
     else if (style.layout === "quran") evs = buildQuranEvents(W, H, grp, grpEnd, style, gi, meta);
     else evs = buildPhraseEvents(W, H, grp, grpEnd, style, base); // phrase + duo

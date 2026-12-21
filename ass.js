@@ -1,3 +1,4 @@
+// 1.4.24 Arabic gap tight (.22->.07) + Bold ON/OFF (arBold, default ON)
 // 1.4.15 caption overlay fix: sequential fade, purani line agli se pehle fade out mukammal (crossfade khatam) Arabic+Roman+Studio
 // Lafzo Server Export — captions JSON -> ASS subtitles
 // Client (index.html drawCaptions) ka server-side mirror:
@@ -598,7 +599,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
     const line = chunk.map((i) => words[i]);
     let px = 92 * (Math.max(0.5, Math.min(1.5, style.sizeMul || 0.78)) / 0.78); // v285 default scale kam + size slider
     const layout = () => {
-      const gap = px * 0.22; // v285 saaf word gap — lafz jurte nahi
+      const gap = px * 0.07; // v348 gap tight (pehle .22, user: gap zyada)
       const ms = line.map((w) => v2WordMetrics(meta, w, px));
       // v285: slot font ki asal ADVANCE width par (preview jaisa).
       // Pehle ink*0.62 tha — cloud text preview se aadha chhota aata tha.
@@ -681,7 +682,10 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
           alpha: 1,
           // ink center slot center par — advance center ka farq hatao
           x: cxA, yCenter: cyA, dy: isFirst && _animArC === "slideup" ? 46 : isFirst && _animArC === "pop" ? 10 : 0,
-          outline: 0, blur: 0,
+          // v348 Bold: usi rang ki outline se V2 glyph mota (default ON)
+          outline: style.arBold === false ? 0 : Math.max(1.2, px * 0.021),
+          outlineColor: gold && (on || (s >= activeEnd && start < activeEnd)) ? "#FFD97A" : "#FFFFFF",
+          outlineAlpha: 1, blur: 0,
           shadow: gold ? Math.max(1, px * 0.035) : Math.max(1.5, px * 0.04),
           shadowAlpha: gold ? 0.72 : 0.92,
         }));

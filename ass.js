@@ -1,3 +1,4 @@
+// 1.4.26 Studio aam video Urdu alfaaz Arabic nahi (V2 code/page lazmi), Roman captions cloud par
 // 1.4.25 Roman Urdu MAZA: har lafz alag simt se (left/right/neeche/pop), keyword slide+pop, preview jaisa; Arabic waisa hi
 // 1.4.24 Arabic gap tight (.22->.07) + Bold ON/OFF (arBold, default ON)
 // 1.4.15 caption overlay fix: sequential fade, purani line agli se pehle fade out mukammal (crossfade khatam) Arabic+Roman+Studio
@@ -720,7 +721,7 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
    max wordsPerLine lafz, keyword beech mein, pehle wale oopar, baad
    wale neeche — asal jumle wali tarteeb. */
 function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
-  if (style.arabic || grp.words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
+  if (grp.words.length && grp.words.filter((w) => w.code && w.page).length >= Math.ceil(grp.words.length / 2)) /* v351 */
     return buildQuranBlock(W, H, grp, grpEnd, style, gi, meta);
   const per = Math.max(1, Math.min(10, Math.round(style.wordsPerLine || 5)));
   const ws = grp.words;
@@ -740,7 +741,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
 function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
   grp._gi = gi;
   const words = grp.words;
-  if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
+  if (words.length && words.filter((w) => w.code && w.page).length >= Math.ceil(words.length / 2)) /* v351 */
     return buildArabicLineEvents(W, H, grp, grpEnd, style, meta);
   const evs = [];
   const lay = style.qLayers || {};
@@ -914,7 +915,7 @@ function buildAss(meta) {
     start: +w.start || 0, end: (+w.end || 0) > (+w.start || 0) ? +w.end : (+w.start || 0) + 0.3, imp: !!w.imp,
   }));
   /* v275 Arabic: sirf Arabic V2 line — Roman/small/script layout band */
-  if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || ""))) {
+  if (words.length && words.filter((w) => w.code && w.page).length >= Math.ceil(words.length / 2)) { /* v351 asal V2 Arabic hi */
     style.arabic = true; style.layout = "quran"; if (!meta.style || meta.style.posY == null) style.posY = 0.5; // v285 position slider
     style.upper = false; style.mode = "full";
   }

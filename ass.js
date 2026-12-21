@@ -1,3 +1,4 @@
+// 1.4.25 Roman Urdu MAZA: har lafz alag simt se (left/right/neeche/pop), keyword slide+pop, preview jaisa; Arabic waisa hi
 // 1.4.24 Arabic gap tight (.22->.07) + Bold ON/OFF (arBold, default ON)
 // 1.4.15 caption overlay fix: sequential fade, purani line agli se pehle fade out mukammal (crossfade khatam) Arabic+Roman+Studio
 // Lafzo Server Export — captions JSON -> ASS subtitles
@@ -191,7 +192,7 @@ function makeEvent(W, o) {
      line ki chaudai taqreeban waisi rehti thi (335->339px naapa),
      transform nazar hi nahi aata tha. Ab poori line 90%->100%
      centre se phailti hai, preview jaisi. */
-  if (o.dy) tags.push("\\move(" + Math.round(o.x) + "," + Math.round(yAnchor + o.dy) + "," +
+  if (o.dy || o.dx) tags.push("\\move(" + Math.round(o.x + (o.dx || 0)) + "," + Math.round(yAnchor + (o.dy || 0)) + "," +
     Math.round(o.x) + "," + Math.round(yAnchor) + ",0," + Math.round(o.fadeMs || 550) + ")");
   else if (o.scaleFrom && o.scaleFrom !== 1 && o.motionCenterX != null) {
     const sx = o.motionCenterX + (o.x - o.motionCenterX) * o.scaleFrom;
@@ -267,26 +268,38 @@ function motionAnim(grp, grpEnd, wordStart) {
     blurFrom: 0, anchorMid: true,
   };
 }
-function sukoonAnim(style, kind, px, grp, grpEnd, wordStart) {
+/* v350 client acsWordDir ka mirror */
+function wordDir(i, kind, mode) {
+  if (mode === "fade") return { dx: 0, dy: 0, sc: 1 };
+  const amp = mode === "slide" ? 0.65 : mode === "mix" ? 1.2 : 1;
+  if (kind === "key") return { dx: (i % 2 ? 34 : -34) * amp, dy: 26 * amp, sc: 0.88 };
+  if (mode === "pop") return { dx: 0, dy: 14, sc: kind === "script" ? 0.82 : 0.86 };
+  if (mode === "slideup") return { dx: 0, dy: kind === "script" ? 56 : 42, sc: 0.96 };
+  const cyc = [[-54,10],[54,10],[0,38],[-42,24],[42,24]];
+  const d = cyc[((i % 5) + 5) % 5];
+  if (kind === "script") return { dx: d[0] * 1.15 * amp, dy: (d[1] + 8) * amp, sc: 0.90 };
+  return { dx: d[0] * amp, dy: d[1] * amp, sc: 0.92 };
+}
+function sukoonAnim(style, kind, px, grp, grpEnd, wordStart, wi) {
   // v330: Quran layout par user ki capAnim choice, baaki layouts par
   // style ki apni anim — preview jaisa hi faisla.
   let mode = style.layout === "quran"
     ? (style.capAnim || "slide")
     : (style.anim || "slide");
+  const rawMode = mode;
   if (mode === "mix") mode = ["motion", "slideup", "fade", "pop"][(((grp && grp._gi) || 0) % 4 + 4) % 4]; /* v343 Mix Motion */
-  if (mode === "motion") return motionAnim(grp, grpEnd, wordStart);
   const mul = style.fadeMul == null ? 1 : +style.fadeMul;
-  const base = kind === "key" ? 450 : kind === "script" ? 500 : kind === "phrase" ? 420 : 380; /* v343 tez saaf fade */
+  const base = kind === "key" ? 500 : kind === "script" ? 480 : 420; /* v350 */
   const fadeMs = Math.round(base * mul);
-  if (fadeMs < 20) return { pre: 0, fadeMs: 0, fadeOutMs: 220, dy: 0, scaleFrom: 1, blurFrom: 0 };
-  const dy = mode === "fade" ? 0
-    : mode === "slideup" ? (kind === "key" ? Math.min(72, px * 0.28) : kind === "script" ? 52 : 38)
-    : kind === "key" ? Math.min(14, px * 0.07)
-    : kind === "script" ? 10 : 7;
-  const scaleFrom = mode === "fade" ? 1 : mode === "pop" ? 0.965
-    : kind === "key" ? 0.985 : 0.99;
-  const blurFrom = kind === "key" ? 3 : kind === "script" ? 2 : 1.2;
-  return { pre: 0.05, fadeMs, fadeOutMs: 220, dy, scaleFrom, blurFrom };
+  if (fadeMs < 20) return { pre: 0, fadeMs: 0, fadeOutMs: 220, dx: 0, dy: 0, scaleFrom: 1, blurFrom: 0 };
+  /* v350: motion/slide/mix sab mein per-word directional harkat;
+     sirf quran layout par (Roman), baaki layouts purane naram andaaz par */
+  const isQ = style.layout === "quran";
+  const dirMode = rawMode === "mix" && mode !== "fade" ? "mix" : mode;
+  const d = isQ ? wordDir(wi || 0, kind, dirMode)
+    : { dx: 0, dy: mode === "fade" ? 0 : mode === "slideup" ? 38 : 7, sc: mode === "pop" ? 0.965 : 0.99 };
+  const blurFrom = kind === "key" ? 2.2 : kind === "script" ? 2 : 1.2;
+  return { pre: 0.16, fadeMs, fadeOutMs: 220, dx: d.dx, dy: d.dy, scaleFrom: d.sc, blurFrom };
 }
 
 // ---- layouts -------------------------------------------------------------
@@ -454,7 +467,7 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
         start: Math.max(0, w.start - an.pre), end: grpEnd, word: applyCase(w.text, style, null),
         px: pxv, font, italic: style.italic, weight: style.weight, color,
         x: ln[i].cx, yCenter, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
-        dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
+        dx: an.dx, dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
         outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
       }));
     });
@@ -725,6 +738,7 @@ function buildQuranEvents(W, H, grp, grpEnd, style, gi, meta) {
   return evs;
 }
 function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
+  grp._gi = gi;
   const words = grp.words;
   if (style.arabic || words.some((w) => /[\u0600-\u06FF]/.test(w.text || "")))
     return buildArabicLineEvents(W, H, grp, grpEnd, style, meta);
@@ -742,8 +756,8 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
   let kiQ = -1, bestQ = -1e9;
   words.forEach((w, i) => {
     const c = clean(w), len = c.length;
-    if (len < 4 || (CONNECTORS[c] && !(style.art && c === "allah")) || VERB_ONLY[c]) return; // v303 art: Allah keyword
-    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - (words.length - 1) / 2) * 0.22 + (style.art && c === "allah" ? 4 : 0);
+    if (len < 4 || VERB_ONLY[c]) return; // v350 preview jaisa keyword (Allah bhi bara ban sakta hai)
+    let score = Math.min(len, 7) + (len >= 6 ? 1 : 0) - Math.abs(i - (words.length - 1) / 2) * 0.22 + (c === "allah" ? 1.5 : 0) + (w.imp ? 3 : 0);
     if (words[i + 1] && VERB_NEXT[clean(words[i + 1])]) score += 2;
     if (score > bestQ) { bestQ = score; kiQ = i; }
   });
@@ -817,44 +831,44 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
     });
     let total = items.reduce((a, it) => a + it.width, 0) + gapTop * Math.max(0, items.length - 1);
     let x = cxQ - total / 2;
-    items.forEach((it) => {
+    items.forEach((it, _wi) => {
       const cx = x + it.width / 2;
       x += it.width + gapTop;
       const isScript = it.w === scriptWord && (style.art || L.urdu);
       const st = strokeFor(style, it.px, it.font);
-      const an = sukoonAnim(style, isScript ? "script" : "small", it.px, grp, grpEnd, it.w.start);
+      const an = sukoonAnim(style, isScript ? "script" : "small", it.px, grp, grpEnd, it.w.start, _wi);
       evs.push(makeEvent(W, {
         start: Math.max(0, it.w.start - an.pre), end: grpEnd,
         word: it.text, px: it.px, font: it.font, italic: false,
         weight: isScript ? (!style.art && urduWord(it.w.text) ? 500 : (style.sw || null)) : smallWeight,
         color: isScript ? accentQ : (style.art ? "#ffffff" : (style.color || "#ffffff")),
         x: cx, yCenter: topCenterY - (isScript ? scriptPx * 0.13 : 0),
-        fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
+        fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dx: an.dx, dy: an.dy,
         scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
         outline: 0, shadow: st.shad,
       }));
     });
     // v303 art: Urdu layer script ke oopar chhota sa
     if (style.art && L.urdu && scriptWord && urduWord(scriptWord.text)) {
-      const anU = sukoonAnim(style, "script", scriptPx * 0.55, grp, grpEnd, scriptWord.start);
+      const anU = sukoonAnim(style, "script", scriptPx * 0.55, grp, grpEnd, scriptWord.start, preWords.indexOf(scriptWord));
       evs.push(makeEvent(W, {
         start: Math.max(0, scriptWord.start - anU.pre), end: grpEnd,
         word: urduWord(scriptWord.text), px: scriptPx * 0.55, font: "Noto Nastaliq Urdu", italic: false,
         weight: 500, color: accentQ, x: cxQ, yCenter: topCenterY - scriptPx * 0.62,
-        fadeMs: anU.fadeMs, fadeOutMs: anU.fadeOutMs, dy: anU.dy,
+        fadeMs: anU.fadeMs, fadeOutMs: anU.fadeOutMs, dx: anU.dx, dy: anU.dy,
         scaleFrom: anU.scaleFrom, scaleMs: anU.scaleMs, anchorMid: anU.anchorMid, motionEnd: anU.motionEnd, blurFrom: anU.blurFrom,
         outline: 0, shadow: Math.max(1, scriptPx * 0.04),
       }));
     }
   }
   // keyword event (v295 main layer)
-  const anK = sukoonAnim(style, "key", keyPx, grp, grpEnd, words[kiQ].start);
+  const anK = sukoonAnim(style, "key", keyPx, grp, grpEnd, words[kiQ].start, gi);
   if (L.main) evs.push(makeEvent(W, {
     start: Math.max(0, words[kiQ].start - anK.pre), end: grpEnd,
     word: keyText, px: keyPx, font: style.font, italic: false,
     weight: style.weight, color: style.color || "#ffffff",
     x: cxQ, yCenter: cyQ, fadeMs: anK.fadeMs, fadeOutMs: anK.fadeOutMs,
-    dy: anK.dy, scaleFrom: anK.scaleFrom, scaleMs: anK.scaleMs, anchorMid: anK.anchorMid, motionEnd: anK.motionEnd, blurFrom: anK.blurFrom, alpha: 1, /* v343 keyword saaf safed */
+    dx: anK.dx, dy: anK.dy, scaleFrom: anK.scaleFrom, scaleMs: anK.scaleMs, anchorMid: anK.anchorMid, motionEnd: anK.motionEnd, blurFrom: anK.blurFrom, alpha: 1, /* v343 keyword saaf safed */
     outline: 0, shadow: Math.max(1, keyPx * 0.045),
   }));
   // post lines events
@@ -865,7 +879,7 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
       // postWords mein tartib se word object (lines wrap hone par bhi sahi)
       const wObj = postWords[bpQ.lines.slice(0, li).reduce((a, l) => a + l.length, 0) + i];
       const st = strokeFor(style, postPx, smallFont);
-      const an = sukoonAnim(style, "small", postPx, grp, grpEnd, wObj.start);
+      const an = sukoonAnim(style, "small", postPx, grp, grpEnd, wObj.start, kiQ + 1 + i);
       evs.push(makeEvent(W, {
         start: Math.max(0, wObj.start - an.pre), end: grpEnd,
         word: it.text, px: postPx, font: smallFont, italic: false,

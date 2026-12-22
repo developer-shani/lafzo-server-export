@@ -1,3 +1,4 @@
+// 1.4.29 v354 minimal fade Roman Urdu cloud: alpha 0 se naram fade 600ms, movement na honay ke barabar, ek dam show nahi; Arabic waisa hi
 // 1.4.28 Simple Aesthetic Roman Urdu cloud par bhi (exact start, alpha 0.7 se, 0.30-0.55s smooth, halki movement cycle, blur nahi; Studio halka pop bhi); Arabic waisa hi
 // 1.4.27 Reference Style cloud par bhi (script rang wala lafz + chhote caps + HUGE keyword + neeche jama alfaaz); Arabic waisa hi
 // 1.4.26 Studio aam video Urdu alfaaz Arabic nahi (V2 code/page lazmi), Roman captions cloud par
@@ -305,22 +306,10 @@ function sukoonAnim(style, kind, px, grp, grpEnd, wordStart, wi) {
      40% hi dikhta hai — dx/dy/scale usi hisaab se. */
   const mul0 = style.fadeMul == null ? 1 : +style.fadeMul;
   if (style.layout === "quran" && (style.capAnim === "orig" || style.anim === "orig")) {
-    const fadeMs = Math.round(420 * mul0); /* v353-simple client 0.30-0.55s ka darmiyan */
-    const gi = ((grp && grp._gi) || 0);
-    if (kind === "key") {
-      const a = ["slide", "pop", "zoom", "left", "rise"][((gi % 5) + 5) % 5];
-      const d = a === "pop" ? { dx: 0, dy: 0, sc: 0.982 }
-        : a === "zoom" ? { dx: 0, dy: 0, sc: 1.012 }
-        : a === "left" ? { dx: -7, dy: 1, sc: 1 }
-        : a === "rise" ? { dx: 0, dy: 4, sc: 0.994 }
-        : { dx: 0, dy: 5, sc: 1 };
-      return { pre: 0, fadeMs, fadeOutMs: 220, dx: d.dx, dy: d.dy, scaleFrom: d.sc, blurFrom: 0, alphaFrom: 0.7 };
-    }
-    const a = ["slide", "pop", "left", "slide"][(((wi || 0) % 4) + 4) % 4];
-    const d = a === "pop" ? { dx: 0, dy: 0, sc: 0.988 }
-      : a === "left" ? { dx: -4, dy: 0, sc: 1 }
-      : { dx: 0, dy: kind === "script" ? 4 : 3, sc: 1 };
-    return { pre: 0, fadeMs, fadeOutMs: 220, dx: d.dx, dy: d.dy, scaleFrom: d.sc, blurFrom: 0, alphaFrom: 0.7 };
+    /* v354 minimal fade: alpha 0 se, ~600ms, halki rise sirf */
+    const fadeMs = Math.round(620 * mul0);
+    if (kind === "key") return { pre: 0, fadeMs, fadeOutMs: 220, dx: 0, dy: 6, scaleFrom: 0.99, blurFrom: 0, alphaFrom: 0 };
+    return { pre: 0, fadeMs, fadeOutMs: 220, dx: 0, dy: kind === "script" ? 6 : 4, scaleFrom: 1, blurFrom: 0, alphaFrom: 0 };
   }
   /* v353 Studio purana pop (pehla animState): 0.16s, alpha tez,
      pop scale .72 se easeOutBack, bounce .62, slide dx .22*px,
@@ -328,7 +317,8 @@ function sukoonAnim(style, kind, px, grp, grpEnd, wordStart, wi) {
      (arabic layout alag path hai). */
   const ORIG_ANIMS = { pop: 1, bounce: 1, slide: 1, rise: 1, fade: 1, stacked: 1, glow: 1, wave: 1, karaoke: 1, type: 1, box: 1, orig: 1 };
   if (style.layout !== "quran" && ORIG_ANIMS[mode]) {
-    const fadeMs = 300; /* v353-simple Studio halka */
+    if (mode === "orig") return { pre: 0, fadeMs: 550, fadeOutMs: 220, dx: 0, dy: 0.03 * px, scaleFrom: 0.99, blurFrom: 0, alphaFrom: 0 }; /* v354 minimal fade Studio */
+    const fadeMs = 160;
     const d = mode === "bounce" ? { dx: 0, dy: -0.05 * px, sc: 0.95 }
       : mode === "slide" ? { dx: 0.06 * px, dy: 0, sc: 1 }
       : mode === "rise" ? { dx: 0, dy: 0.10 * px, sc: 0.98 }

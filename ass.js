@@ -1,3 +1,4 @@
+// 1.4.28 Simple Aesthetic Roman Urdu cloud par bhi (exact start, alpha 0.7 se, 0.30-0.55s smooth, halki movement cycle, blur nahi; Studio halka pop bhi); Arabic waisa hi
 // 1.4.27 Reference Style cloud par bhi (script rang wala lafz + chhote caps + HUGE keyword + neeche jama alfaaz); Arabic waisa hi
 // 1.4.26 Studio aam video Urdu alfaaz Arabic nahi (V2 code/page lazmi), Roman captions cloud par
 // 1.4.25 Roman Urdu MAZA: har lafz alag simt se (left/right/neeche/pop), keyword slide+pop, preview jaisa; Arabic waisa hi
@@ -203,14 +204,22 @@ function makeEvent(W, o) {
       Math.round(o.x) + "," + Math.round(yAnchor) + ",0," + Math.round(o.scaleMs || o.fadeMs || 550) + ")");
   }
   else tags.push("\\pos(" + Math.round(o.x) + "," + Math.round(yAnchor) + ")");
+  /* v353 alphaFrom ho to fad-in nahi (warna alpha 0 se shuru hoga,
+     purana andaaz aate hi 0.6 tha); fade-out waisa hi */
   if (o.fadeMs > 0 || o.fadeOutMs > 0)
-    tags.push("\\fad(" + Math.round(o.fadeMs || 0) + "," + Math.round(o.fadeOutMs || 0) + ")");
+    tags.push("\\fad(" + Math.round(o.alphaFrom != null ? 0 : (o.fadeMs || 0)) + "," + Math.round(o.fadeOutMs || 0) + ")");
   tags.push("\\fn" + mapFont(o.font));
   tags.push("\\fs" + Math.round(o.px));
   if (o.weight >= 700) tags.push("\\b1");
   if (o.italic) tags.push("\\i1");
   tags.push("\\1c" + hexToAss(o.color, o.alpha == null ? 1 : o.alpha));
   if (o.colorTo) tags.push("\\t(0,350,\\1c" + hexToAss(o.colorTo, o.alpha == null ? 1 : o.alpha) + ")");
+  /* v353 Asli Purana: lafz aate hi alpha 0.6 (ASS mein 1a 40% transparent), phir poora saaf */
+  if (o.alphaFrom != null && o.alphaFrom < 1) {
+    const aHex = Math.round((1 - o.alphaFrom) * 255).toString(16).toUpperCase().padStart(2, "0");
+    tags.push("\\1a&H" + aHex + "&");
+    tags.push("\\t(0," + Math.round(o.fadeMs || 200) + ",\\1a&H00&)");
+  }
   if (o.scaleFrom && o.scaleFrom !== 1) {
     const sc0 = Math.round(o.scaleFrom * 1000) / 10;
     tags.push("\\fscx" + sc0 + "\\fscy" + sc0);
@@ -290,6 +299,43 @@ function sukoonAnim(style, kind, px, grp, grpEnd, wordStart, wi) {
     : (style.anim || "slide");
   const rawMode = mode;
   if (mode === "mix") mode = ["motion", "slideup", "fade", "pop"][(((grp && grp._gi) || 0) % 4 + 4) % 4]; /* v343 Mix Motion */
+  /* v353 ASLI PURANA cloud mirror — client acsOrigP/Small/Key jaisa:
+     exact start (pre 0), alpha 0.6 se, dur 0.16-0.38s, blur nahi.
+     ASS mein p 0.6 se shuru hota hai is liye harkat ka bacha hua
+     40% hi dikhta hai — dx/dy/scale usi hisaab se. */
+  const mul0 = style.fadeMul == null ? 1 : +style.fadeMul;
+  if (style.layout === "quran" && (style.capAnim === "orig" || style.anim === "orig")) {
+    const fadeMs = Math.round(420 * mul0); /* v353-simple client 0.30-0.55s ka darmiyan */
+    const gi = ((grp && grp._gi) || 0);
+    if (kind === "key") {
+      const a = ["slide", "pop", "zoom", "left", "rise"][((gi % 5) + 5) % 5];
+      const d = a === "pop" ? { dx: 0, dy: 0, sc: 0.982 }
+        : a === "zoom" ? { dx: 0, dy: 0, sc: 1.012 }
+        : a === "left" ? { dx: -7, dy: 1, sc: 1 }
+        : a === "rise" ? { dx: 0, dy: 4, sc: 0.994 }
+        : { dx: 0, dy: 5, sc: 1 };
+      return { pre: 0, fadeMs, fadeOutMs: 220, dx: d.dx, dy: d.dy, scaleFrom: d.sc, blurFrom: 0, alphaFrom: 0.7 };
+    }
+    const a = ["slide", "pop", "left", "slide"][(((wi || 0) % 4) + 4) % 4];
+    const d = a === "pop" ? { dx: 0, dy: 0, sc: 0.988 }
+      : a === "left" ? { dx: -4, dy: 0, sc: 1 }
+      : { dx: 0, dy: kind === "script" ? 4 : 3, sc: 1 };
+    return { pre: 0, fadeMs, fadeOutMs: 220, dx: d.dx, dy: d.dy, scaleFrom: d.sc, blurFrom: 0, alphaFrom: 0.7 };
+  }
+  /* v353 Studio purana pop (pehla animState): 0.16s, alpha tez,
+     pop scale .72 se easeOutBack, bounce .62, slide dx .22*px,
+     rise dy .32*px scale .96, fade sirf alpha. Arabic par nahi
+     (arabic layout alag path hai). */
+  const ORIG_ANIMS = { pop: 1, bounce: 1, slide: 1, rise: 1, fade: 1, stacked: 1, glow: 1, wave: 1, karaoke: 1, type: 1, box: 1, orig: 1 };
+  if (style.layout !== "quran" && ORIG_ANIMS[mode]) {
+    const fadeMs = 300; /* v353-simple Studio halka */
+    const d = mode === "bounce" ? { dx: 0, dy: -0.05 * px, sc: 0.95 }
+      : mode === "slide" ? { dx: 0.06 * px, dy: 0, sc: 1 }
+      : mode === "rise" ? { dx: 0, dy: 0.10 * px, sc: 0.98 }
+      : mode === "fade" ? { dx: 0, dy: 0, sc: 1 }
+      : { dx: 0, dy: 0, sc: 0.93 };
+    return { pre: 0, fadeMs, fadeOutMs: 220, dx: d.dx, dy: d.dy, scaleFrom: d.sc, blurFrom: 0, alphaFrom: 0.35 };
+  }
   const mul = style.fadeMul == null ? 1 : +style.fadeMul;
   const base = kind === "key" ? 500 : kind === "script" ? 480 : 420; /* v350 */
   const fadeMs = Math.round(base * mul);
@@ -335,7 +381,7 @@ function buildPhraseEvents(W, H, grp, grpEnd, style, base) {
       weight: isKey ? null : style.weight,
       color: isKey ? style.accent : style.color,
       x: line[i].cx, yCenter: cy, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
-      dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
+      dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom, alphaFrom: an.alphaFrom,
       outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
     }));
   });
@@ -420,7 +466,7 @@ function buildStackedEvents(W, H, grp, grpEnd, style, base) {
         weight: premKey ? (style.weight || 900) : (isKeyLine ? null : 600),
         color, x: ln[i].cx, yCenter: yC,
         fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dy: an.dy,
-        scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
+        scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom, alphaFrom: an.alphaFrom,
         outline: st.bord, outlineAlpha: st.alpha,
         shadow: style.shadow === false ? 0
           : premKey && style.glow ? Math.max(2, px * 0.09)
@@ -469,7 +515,7 @@ function buildTwolineEvents(W, H, grp, grpEnd, style, base) {
         start: Math.max(0, w.start - an.pre), end: grpEnd, word: applyCase(w.text, style, null),
         px: pxv, font, italic: style.italic, weight: style.weight, color,
         x: ln[i].cx, yCenter, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
-        dx: an.dx, dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
+        dx: an.dx, dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom, alphaFrom: an.alphaFrom,
         outline: st.bord, outlineAlpha: st.alpha, shadow: style.shadow === false ? 0 : st.shad,
       }));
     });
@@ -846,7 +892,7 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
         color: isScript ? accentQ : (style.art ? "#ffffff" : (style.color || "#ffffff")),
         x: cx, yCenter: topCenterY - (isScript ? scriptPx * 0.13 : 0),
         fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs, dx: an.dx, dy: an.dy,
-        scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
+        scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom, alphaFrom: an.alphaFrom,
         outline: 0, shadow: st.shad,
       }));
     });
@@ -858,7 +904,7 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
         word: urduWord(scriptWord.text), px: scriptPx * 0.55, font: "Noto Nastaliq Urdu", italic: false,
         weight: 500, color: accentQ, x: cxQ, yCenter: topCenterY - scriptPx * 0.62,
         fadeMs: anU.fadeMs, fadeOutMs: anU.fadeOutMs, dx: anU.dx, dy: anU.dy,
-        scaleFrom: anU.scaleFrom, scaleMs: anU.scaleMs, anchorMid: anU.anchorMid, motionEnd: anU.motionEnd, blurFrom: anU.blurFrom,
+        scaleFrom: anU.scaleFrom, scaleMs: anU.scaleMs, anchorMid: anU.anchorMid, motionEnd: anU.motionEnd, blurFrom: anU.blurFrom, alphaFrom: anU.alphaFrom,
         outline: 0, shadow: Math.max(1, scriptPx * 0.04),
       }));
     }
@@ -870,7 +916,7 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
     word: keyText, px: keyPx, font: style.font, italic: false,
     weight: style.weight, color: style.color || "#ffffff",
     x: cxQ, yCenter: cyQ, fadeMs: anK.fadeMs, fadeOutMs: anK.fadeOutMs,
-    dx: anK.dx, dy: anK.dy, scaleFrom: anK.scaleFrom, scaleMs: anK.scaleMs, anchorMid: anK.anchorMid, motionEnd: anK.motionEnd, blurFrom: anK.blurFrom, alpha: 1, /* v343 keyword saaf safed */
+    dx: anK.dx, dy: anK.dy, scaleFrom: anK.scaleFrom, scaleMs: anK.scaleMs, anchorMid: anK.anchorMid, motionEnd: anK.motionEnd, blurFrom: anK.blurFrom, alpha: 1, alphaFrom: anK.alphaFrom, /* v343 keyword saaf safed */
     outline: 0, shadow: Math.max(1, keyPx * 0.045),
   }));
   // post lines events
@@ -881,13 +927,13 @@ function buildQuranBlock(W, H, grp, grpEnd, style, gi, meta) {
       // postWords mein tartib se word object (lines wrap hone par bhi sahi)
       const wObj = postWords[bpQ.lines.slice(0, li).reduce((a, l) => a + l.length, 0) + i];
       const st = strokeFor(style, postPx, smallFont);
-      const an = sukoonAnim(style, "small", postPx, grp, grpEnd, wObj.start, kiQ + 1 + i);
+      const an = sukoonAnim(style, "small", postPx, grp, grpEnd, wObj.start, (style.capAnim === "orig" || style.anim === "orig") ? i : kiQ + 1 + i); /* v353 orig cycle line number se */
       evs.push(makeEvent(W, {
         start: Math.max(0, wObj.start - an.pre), end: grpEnd,
         word: it.text, px: postPx, font: smallFont, italic: false,
         weight: smallWeight, color: style.art ? "#ffffff" : (style.color || "#ffffff"),
         x: ln[i].cx, yCenter, fadeMs: an.fadeMs, fadeOutMs: an.fadeOutMs,
-        dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom,
+        dy: an.dy, scaleFrom: an.scaleFrom, scaleMs: an.scaleMs, anchorMid: an.anchorMid, motionEnd: an.motionEnd, blurFrom: an.blurFrom, alphaFrom: an.alphaFrom,
         outline: 0, shadow: st.shad,
       }));
     });

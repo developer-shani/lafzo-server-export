@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const { spawn, execFile } = require("child_process");
 const { buildAss } = require("./ass");
 
-const VERSION = "1.4.37-railway"; /* v390 direct download ?k=, compressed audio qabool */ /* v389 Cloud background tasks: tayyar video 24 ghante, server restart ke baad bhi done job download */ /* v387 ratio change perfect align: Quran cloud aspect ke mutabiq 16:9/1:1/9:16 */ /* v383 translation font parity */ /* v381 Wahiduddin translation bina credit, cloud size fix */ /* v356: owner transcribe rate-limit exempt */ /* v354 minimal fade Roman Urdu, ek dam show nahi */ /* v352 Reference Style cloud par bhi */ /* v351 Studio Urdu alfaaz Arabic glyph par nahi atkenge cloud par bhi */ /* v350 Roman Urdu directional word reveal (left/right/neeche/pop) cloud par bhi; Arabic v348 jaisa */ /* v348 Arabic gap tight + Bold ON/OFF cloud par bhi */ /* v347 Arabic transform: motion position bhi line centre se scale, poori line 90%->100% phailti hai */ /* v346 Roman spelling nizam: dictionary auto-skeleton+fuzzy+fallback cloud par bhi */ /* v345 Roman layout: words-per-line chunk, asal tarteeb, full centre tight, estimate asal ink */ /* v343 Roman spelling fix + tight layout + Mix Motion cloud par bhi */ /* v341 transparent WebM VP9 alpha (background na ho to sirf captions overlay, Quran+Studio) + Sukoon Motion 90-100 */ // 1.4.18: caption sequential fade hard gap (purani line agli se 0.12s pehle gayab, nayi +0.02s baad) + Arabic ink-width slot // 1.4.17: scene na ho to FULL BLACK background (0x000000, pehle 0x0a0908 warm dark tha) // 1.4.16: storage-safe export (crf19 maxrate 8M, file chhoti, phone storage na bhare) // 1.4.15: caption overlay fix sequential fade (purani line agli se pehle fade out, crossfade khatam) // 1.4.14: Sukoon Motion caption animation cloud par bhi (line 94%->100% scale, fade in/out, Arabic+Roman+Studio) + mode faisla preview jaisa // 1.4.13: film color palette / Color Match grade cloud par bhi (Studio + Quran scenes, captions se pehle, preview shader wali hi math) // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
+const VERSION = "1.4.38-railway"; /* v390 restart par adhoori jobs resume */ /* v390 direct download ?k=, compressed audio qabool */ /* v389 Cloud background tasks: tayyar video 24 ghante, server restart ke baad bhi done job download */ /* v387 ratio change perfect align: Quran cloud aspect ke mutabiq 16:9/1:1/9:16 */ /* v383 translation font parity */ /* v381 Wahiduddin translation bina credit, cloud size fix */ /* v356: owner transcribe rate-limit exempt */ /* v354 minimal fade Roman Urdu, ek dam show nahi */ /* v352 Reference Style cloud par bhi */ /* v351 Studio Urdu alfaaz Arabic glyph par nahi atkenge cloud par bhi */ /* v350 Roman Urdu directional word reveal (left/right/neeche/pop) cloud par bhi; Arabic v348 jaisa */ /* v348 Arabic gap tight + Bold ON/OFF cloud par bhi */ /* v347 Arabic transform: motion position bhi line centre se scale, poori line 90%->100% phailti hai */ /* v346 Roman spelling nizam: dictionary auto-skeleton+fuzzy+fallback cloud par bhi */ /* v345 Roman layout: words-per-line chunk, asal tarteeb, full centre tight, estimate asal ink */ /* v343 Roman spelling fix + tight layout + Mix Motion cloud par bhi */ /* v341 transparent WebM VP9 alpha (background na ho to sirf captions overlay, Quran+Studio) + Sukoon Motion 90-100 */ // 1.4.18: caption sequential fade hard gap (purani line agli se 0.12s pehle gayab, nayi +0.02s baad) + Arabic ink-width slot // 1.4.17: scene na ho to FULL BLACK background (0x000000, pehle 0x0a0908 warm dark tha) // 1.4.16: storage-safe export (crf19 maxrate 8M, file chhoti, phone storage na bhare) // 1.4.15: caption overlay fix sequential fade (purani line agli se pehle fade out, crossfade khatam) // 1.4.14: Sukoon Motion caption animation cloud par bhi (line 94%->100% scale, fade in/out, Arabic+Roman+Studio) + mode faisla preview jaisa // 1.4.13: film color palette / Color Match grade cloud par bhi (Studio + Quran scenes, captions se pehle, preview shader wali hi math) // 1.4.12: Permanent Marker font cloud par (pehle DejaVu fallback, export font different aata tha) // 1.4.11: Premium caption styles (gradient/rainbow har-harf rang, glow/deep shadow, Dollar Hours outline $) // 1.4.10: Slide Up caption animation (neeche se naram upar, Arabic line bhi) // 1.4.9: sukoon caption animations (naram fade+slide+scale+blur, purani line fade-out, Arabic line fade) preview/offline jaisi // 1.4.8: artistic Roman Urdu styles (art/qx, Allah keyword, serif small) + DM Serif font // 1.4.7: transition eased smoothstep (gl-transitions/xfade-easing technique) + frame-grid quantize, nayi clip jhatka/khada frame khatam // 1.4.6: transition ghalat frame fix — dur clamp non-overlap, settb AVTB, exact frame trim // 1.4.5: Roman Urdu multi-caption layers (bara+chhota+Urdu lafz ek saath) // 1.4.4: scene mix voice/ayat waqfe ke beech mein, black fade aakhri lafz ke baad voice end par // 1.4.3: Quran scenes order se shuru se, beech crossfade mix, voice end tak + black fade out, words 1-10 // 1.4.2: Arabic White full white + layered soft drop shadow (Sunehra waisa) // 1.4.1: Arabic highlight sirf rang (bara/upar jump nahi) + words-per-line option cloud par // 1.4.0: Arabic default scale kam, size+position slider cloud par bhi // 1.3.9: Arabic lafz jurte nahi, advance width + saaf gap, cloud size preview jaisa // 1.3.8: Arabic saari line ek saath, koi waqfa nahi // 1.3.7: Arabic overlap fix asal ink width + ayat line break, agli ayat pehle nahi // 1.3.5: Studio Arabic V2 glyph+font, sirf Arabic captions // 1.3.4: Arabic scale kam full center // 1.3.3: Arabic full center 50% + watermark Cormorant italic cream // 1.3.2: Arabic V2-only, fallback error // 1.3.1: Arabic White/Sunehra choices // 1.3.0: King Fahad Complex V2 Arabic glyph fonts // 1.2.0: Quran cloud rendering /quran-export // 1.1.1: CORS headers (BUG 22 fix — browser preflight)
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const JOBS_DIR = process.env.JOBS_DIR || path.join(__dirname, "jobs");
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "200", 10);
@@ -87,7 +87,8 @@ function loadJob(id) {
     const kind = (meta.style && meta.style.layout === "quran") || Array.isArray(meta.groups) ? "quran" : "export";
     const outMp4 = path.join(d, "output.mp4");
     const outWebm = path.join(d, "output.webm");
-    const outFile = fs.existsSync(outMp4) ? outMp4 : (fs.existsSync(outWebm) ? outWebm : null);
+    const _doneMark = fs.existsSync(path.join(d, "done.json"));
+    const outFile = _doneMark ? (fs.existsSync(outMp4) ? outMp4 : (fs.existsSync(outWebm) ? outWebm : null)) : null;
     const job = {
       id, kind, status: outFile ? "done" : "error", progress: outFile ? 1 : 0,
       error: outFile ? null : "server restart ho gaya tha — dobara GENERATE karo",
@@ -288,6 +289,7 @@ function startRender(job) {
       job.outputBytes = fs.statSync(job.outFile || p.out).size;
       // input delete karo (disk bachao — Cloud Run ephemeral disk)
       try { fs.unlinkSync(p.video); } catch (e) {}
+      try { fs.writeFileSync(path.join(jobDir(job.id), "done.json"), JSON.stringify({ at: Date.now() })); } catch (e) {}
       job.status = "done";
       job.progress = 1;
       log("render done", job.id, "in", (job.renderMs / 1000).toFixed(1) + "s",
@@ -498,6 +500,7 @@ function startQuranRender(job) {
       // inputs delete (disk bachao), output download ke liye rakho
       try { fs.unlinkSync(p.audio); } catch (e) {}
       (meta.scenes || []).forEach((sc, i) => { try { fs.unlinkSync(scenePath(job.id, i, sc.ext)); } catch (e) {} });
+      try { fs.writeFileSync(path.join(jobDir(job.id), "done.json"), JSON.stringify({ at: Date.now() })); } catch (e) {}
       job.status = "done"; job.progress = 1;
       log("quran render done", job.id, "in", (job.renderMs / 1000).toFixed(1) + "s",
         "out", (job.outputBytes / 1048576).toFixed(1) + "MB", "pix_fmt", ovs.pix_fmt, "fps", ovs.r_frame_rate);
@@ -591,6 +594,48 @@ function sweepOldJobs() {
   }
 }
 setInterval(sweepOldJobs, 5 * 60 * 1000).unref();
+/* v390: server restart/deploy par adhoori jobs resume karo — user ki
+   video 81% par mar kar shuru se na chale. Disk par meta+inputs hon to
+   dobara queue; tayyar output ho to done. */
+function recoverJobsOnStartup() {
+  try {
+    for (const id of fs.readdirSync(JOBS_DIR)) {
+      if (!/^[a-f0-9]{8,64}$/i.test(id) || jobs.has(id)) continue;
+      const d = jobDir(id), metaFile = path.join(d, "meta.json");
+      if (!fs.existsSync(metaFile)) continue;
+      let saved; try { saved = JSON.parse(fs.readFileSync(metaFile, "utf8")); } catch (e) { continue; }
+      const meta = saved.meta || {};
+      const createdAt = saved.createdAt || Date.now();
+      if (Date.now() - createdAt > JOB_TTL_MS) {
+        try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) {}
+        continue;
+      }
+      const kind = (meta.style && meta.style.layout === "quran") || Array.isArray(meta.groups) ? "quran" : "export";
+      const outMp4 = path.join(d, "output.mp4"), outWebm = path.join(d, "output.webm");
+      const _doneMark = fs.existsSync(path.join(d, "done.json"));
+      const outFile = _doneMark ? (fs.existsSync(outMp4) ? outMp4 : (fs.existsSync(outWebm) ? outWebm : null)) : null;
+      const job = {
+        id, kind, status: "queued", progress: 0, error: null, createdAt, meta,
+        duration: 0, renderMs: 0, outputBytes: outFile ? fs.statSync(outFile).size : 0,
+        downloadUrl: (kind === "quran" ? "/quran-export/" : "/export/") + id + "/download",
+        uploads: {}, outFile,
+      };
+      if (outFile) { job.status = "done"; job.progress = 1; jobs.set(id, job); continue; }
+      let ready = false;
+      if (kind === "quran") {
+        const audioOk = fs.existsSync(path.join(d, "audio.wav")) && fs.statSync(path.join(d, "audio.wav")).size > 1000;
+        const scenesOk = (meta.scenes || []).every((sc, i) => fs.existsSync(scenePath(id, i, sc.ext)));
+        ready = audioOk && scenesOk;
+        if (ready) { job.uploads.audio = 1; (meta.scenes || []).forEach((_, i) => { job.uploads["scene" + i] = 1; }); }
+      } else if (meta.settings && (meta.settings.green || meta.settings.transparent)) ready = true;
+      else ready = fs.existsSync(path.join(d, "input.mp4")) && fs.statSync(path.join(d, "input.mp4")).size > 1000;
+      if (ready) { jobs.set(id, job); queue.push(job); log("job resume queue", id, kind); }
+      else { job.status = "error"; job.error = "server restart ho gaya tha, upload adhoora tha"; jobs.set(id, job); }
+    }
+    pumpQueue();
+  } catch (e) { log("recover jobs error", e && e.message); }
+}
+
 
 
 /* v220 YouTube viral clips: link -> transcript -> AI hooks -> clip */
@@ -1093,4 +1138,5 @@ server.listen(PORT, () => {
     "| key:", EXPORT_KEY ? "required" : "not set (dev mode)",
     "| maxUpload:", MAX_UPLOAD_MB + "MB", "| maxDuration:", MAX_DURATION_S + "s",
     "| maxConcurrent:", MAX_CONCURRENT);
+  recoverJobsOnStartup(); /* v390 */
 });

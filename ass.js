@@ -1,3 +1,4 @@
+// 1.4.31 v380 Arabic translation stack cloud: Urdu/Roman/English tarjuma Arabic ke neeche, toggles+size+words-per-line+posY
 // 1.4.29 v354 minimal fade Roman Urdu cloud: alpha 0 se naram fade 600ms, movement na honay ke barabar, ek dam show nahi; Arabic waisa hi
 // 1.4.28 Simple Aesthetic Roman Urdu cloud par bhi (exact start, alpha 0.7 se, 0.30-0.55s smooth, halki movement cycle, blur nahi; Studio halka pop bhi); Arabic waisa hi
 // 1.4.27 Reference Style cloud par bhi (script rang wala lafz + chhote caps + HUGE keyword + neeche jama alfaaz); Arabic waisa hi
@@ -752,6 +753,146 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
   return evs;
 }
 
+/* v380 Arabic translation stack (cloud): Arabic line ke neeche Urdu
+   script + Roman Urdu + English tarjuma, teeno alag on/off, size,
+   words-per-line aur up/down position client se.
+   Payload contract (client isi shape mein bhejega):
+     style.translation = {
+       urdu, roman, english,   // boolean toggles
+       size,                   // scale, 1 = default, clamp 0.5..2
+       wordsPerLine,           // har line max lafz, clamp 2..12, default 6
+       posY,                   // poori stack ke CENTRE ki jagah (H ka
+                               // hissa 0..1); null = Arabic ke neeche
+                               // auto (stack top Arabic centre + 0.055H)
+       color }                 // "#RRGGBB", default safed
+     meta.translations = [ { urdu, roman, english, start?, end? }, ... ]
+       ayat-wise, ayat wali tarteeb mein. start/end na hon to waqt
+       Arabic lafzon ke endMark (ayat boundary) se banta hai, endMark
+       bhi na ho to groups se; ginti ayat ke barabar honi chahiye.
+   Har line apna Dialogue, \an5 + \pos exact centre — MarginV par
+   bharosa nahi (libass \an5 par MarginV ignore karta hai).
+   Lambi ayat: pehle uniform auto-shrink (chaudai + stack unchai),
+   phir width-wrap, aakhir mein stack screen ke andar clamp. */
+const TR_BLOCKS = [
+  { key: "urdu", font: "Noto Nastaliq Urdu", weight: 500, pxMul: 1.45, lh: 1.8, alpha: 1 },
+  { key: "roman", font: "Archivo", weight: 700, pxMul: 1, lh: 1.38, alpha: 0.96 },
+  { key: "english", font: "Poppins", weight: 400, pxMul: 0.92, lh: 1.38, alpha: 0.92 },
+];
+function trCleanText(t) {
+  return String(t == null ? "" : t).slice(0, 1500)
+    .replace(/\u060C/g, " ") /* Arabic comma U+060C: libass bidi line ulta kar deta hai */
+    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "") /* bidi control chars */
+    .replace(/\s+/g, " ").trim();
+}
+function trWrap(text, perLine) {
+  const ws = text.split(" ").filter(Boolean);
+  if (!ws.length) return [];
+  const nc = Math.ceil(ws.length / perLine), bs = Math.floor(ws.length / nc), rm = ws.length % nc;
+  const lines = []; let at = 0;
+  for (let c = 0; c < nc; c++) { const sz = bs + (c < rm ? 1 : 0); lines.push(ws.slice(at, at + sz).join(" ")); at += sz; }
+  return lines;
+}
+function trEstWidth(text, px, block) {
+  /* Nastaliq estimate tang hai — safety factor taaki line bahar na jaye */
+  return estimateWidth(text, px, block.font) * (block.key === "urdu" ? 1.25 : 1.05);
+}
+function trWrapWidth(text, px, block, maxW) {
+  const lines = []; let cur = "";
+  text.split(" ").filter(Boolean).forEach((w) => {
+    const cand = cur ? cur + " " + w : w;
+    if (cur && trEstWidth(cand, px, block) > maxW) { lines.push(cur); cur = w; }
+    else cur = cand;
+  });
+  if (cur) lines.push(cur);
+  return lines;
+}
+function buildTranslationEvents(W, H, style, meta, words, groups) {
+  const tr = style.translation || {};
+  const list = Array.isArray(meta.translations) ? meta.translations : [];
+  if (!list.length || !(tr.urdu || tr.roman || tr.english)) return [];
+  const size = clamp(+tr.size || 1, 0.5, 2);
+  const perLine = clamp(Math.round(+tr.wordsPerLine || 6), 2, 12);
+  const color = /^#[0-9a-f]{6}$/i.test(tr.color || "") ? tr.color : "#ffffff";
+  const basePx = Math.min(W * 0.041, H * 0.032) * size;
+  /* ayat timing: endMark boundaries, warna groups */
+  const segs = []; let cur = null;
+  (words || []).forEach((w) => {
+    if (!cur) cur = { start: w.start, end: w.end };
+    cur.end = Math.max(cur.end, w.end);
+    if (w.endMark) { segs.push(cur); cur = null; }
+  });
+  if (cur) segs.push(cur);
+  const timing = (words || []).some((w) => w.endMark)
+    ? segs
+    : (groups || []).map((g) => ({ start: +g.start || 0, end: +g.end || 0 }));
+  const evs = [];
+  list.forEach((entry, i) => {
+    if (!entry) return;
+    const seg = timing[i];
+    const start = entry.start != null ? +entry.start : (seg ? seg.start : null);
+    if (start == null || !isFinite(start)) return; /* waqt nahi mila — ye ayat skip */
+    let end;
+    if (entry.end != null) end = +entry.end;
+    else if (timing[i + 1]) end = Math.max(start + 0.2, timing[i + 1].start - 0.12); /* sequential, overlap nahi */
+    else if (seg && +meta.duration > seg.end) end = +meta.duration;
+    else end = (seg ? seg.end : start + 2) + 0.42;
+    if (!(end > start)) return;
+    const blocks = TR_BLOCKS.filter((b) => tr[b.key]).map((b) => {
+      const text = trCleanText(entry[b.key]);
+      return text ? Object.assign({}, b, { lines: trWrap(text, perLine) }) : null;
+    }).filter(Boolean);
+    if (!blocks.length) return;
+    const maxW = W * 0.88;
+    /* posY auto ho to stack Arabic ke neeche wali jagah mein hi fit
+       ho — warna screen-clamp stack ko upar dhakel kar Arabic par
+       charha deta hai (lambi ayat par naapa). posY user de to
+       jagah usi ki marzi, sirf screen clamp lagta hai. */
+    const arY0 = clamp(style.posY == null ? 0.5 : style.posY, 0, 1);
+    const maxStackH = tr.posY == null
+      ? Math.max(H * 0.18, Math.min(H * 0.56, H * 0.965 - (arY0 * H + H * 0.055)))
+      : H * 0.56;
+    const measure = (s) => {
+      let h = 0, widest = 0;
+      blocks.forEach((b, bi) => {
+        const px = basePx * b.pxMul * s;
+        b.lines.forEach((ln) => { widest = Math.max(widest, trEstWidth(ln, px, b)); });
+        h += b.lines.length * px * b.lh + (bi ? basePx * 0.55 * s : 0);
+      });
+      return { h, widest };
+    };
+    let scale = 1, m = measure(1);
+    while (scale > 0.42 && (m.widest > maxW || m.h > maxStackH)) { scale *= 0.94; m = measure(scale); }
+    if (m.widest > maxW) { /* floor par bhi chaudi — width se dobara wrap */
+      blocks.forEach((b) => { b.lines = trWrapWidth(b.lines.join(" "), basePx * b.pxMul * scale, b, maxW); });
+      m = measure(scale);
+      while (scale > 0.22 && m.widest > maxW) { scale *= 0.94; m = measure(scale); } /* ek lamba lafz */
+    }
+    const arY = clamp(style.posY == null ? 0.5 : style.posY, 0, 1);
+    const half = m.h / 2;
+    /* default: stack ka TOP Arabic line ke neeche — centre fix karne
+       se lambi stack Arabic par charh jati thi */
+    let cy = tr.posY == null ? arY * H + H * 0.055 + half : clamp(+tr.posY, 0, 1) * H;
+    const lo = H * 0.045 + half, hi = H * 0.965 - half;
+    cy = lo > hi ? H / 2 : clamp(cy, lo, hi); /* stack hamesha screen ke andar */
+    let y = cy - half;
+    blocks.forEach((b, bi) => {
+      const px = basePx * b.pxMul * scale;
+      if (bi) y += basePx * 0.55 * scale;
+      b.lines.forEach((ln) => {
+        const lhPx = px * b.lh;
+        evs.push(makeEvent(W, {
+          start, end, layer: 2, word: ln, px, font: b.font, weight: b.weight, italic: false,
+          color, alpha: b.alpha, x: W / 2, yCenter: y + lhPx / 2, anchorMid: true,
+          fadeMs: 400, fadeOutMs: 220, outline: 0,
+          shadow: Math.max(1, px * 0.045), shadowAlpha: 0.85,
+        }));
+        y += lhPx;
+      });
+    });
+  });
+  return evs;
+}
+
 /* v345: Roman Urdu block words-per-line ke hisaab se chhote blocks mein —
    pehle poora scene (14-15 lafz) ek block tha, post line screen se bahar
    phail jati thi aur alfaaz ki tarteeb bigar jati thi. Ab har block
@@ -1109,6 +1250,10 @@ function buildAss(meta) {
     else evs = buildPhraseEvents(W, H, grp, grpEnd, style, base); // phrase + duo
     events.push(...evs);
   });
+  /* v380 Arabic translation stack — sirf asal V2 Arabic par, Arabic
+     events bilkul waisay hi; toggles/list na hon to kuch nahi banta */
+  if (words.length && words.filter((w) => w.code && w.page).length >= Math.ceil(words.length / 2))
+    events.push(...buildTranslationEvents(W, H, style, meta, words, groups));
   // v250 Quran cloud: header (Surah+ayat) + watermark, poori duration
   (meta.overlayTexts || []).forEach((o) => {
     if (!o || !o.text) return;
@@ -1144,4 +1289,4 @@ function buildAss(meta) {
   return { ass: head.join("\n") + "\n" + events.join("\n") + "\n", width: W, height: H, groups: groups.length, events: events.length };
 }
 
-module.exports = { buildAss, groupWords, keyIndex, hexToAss, assTime };
+module.exports = { buildAss, buildTranslationEvents, groupWords, keyIndex, hexToAss, assTime };

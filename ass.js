@@ -1,4 +1,4 @@
-// 1.4.33 v383 translation font preview jaisa (Urdu Nastaliq 500, Roman/English Archivo 600); 1.4.32 v381 Wahiduddin bina credit, paged readable translation, cloud size preview jaisa (44:48 fix); 1.4.31 v380 Arabic translation stack cloud: Urdu/Roman/English tarjuma Arabic ke neeche, toggles+size+words-per-line+posY
+// 1.4.34 v385 translation lines ayat ke hisaab se chhote pages recitation sync; 1.4.33 v383 translation font preview jaisa (Urdu Nastaliq 500, Roman/English Archivo 600); 1.4.32 v381 Wahiduddin bina credit, paged readable translation, cloud size preview jaisa (44:48 fix); 1.4.31 v380 Arabic translation stack cloud: Urdu/Roman/English tarjuma Arabic ke neeche, toggles+size+words-per-line+posY
 // 1.4.29 v354 minimal fade Roman Urdu cloud: alpha 0 se naram fade 600ms, movement na honay ke barabar, ek dam show nahi; Arabic waisa hi
 // 1.4.28 Simple Aesthetic Roman Urdu cloud par bhi (exact start, alpha 0.7 se, 0.30-0.55s smooth, halki movement cycle, blur nahi; Studio halka pop bhi); Arabic waisa hi
 // 1.4.27 Reference Style cloud par bhi (script rang wala lafz + chhote caps + HUGE keyword + neeche jama alfaaz); Arabic waisa hi
@@ -782,9 +782,9 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
    preview ke barabar rahe (Urdu 54*2*1.12=121 = 62*1.95,
    Roman/English 54*1.15*1.2=75 = 54*1.38). */
 const TR_BLOCKS = [
-  { key: "urdu", font: "Noto Nastaliq Urdu", weight: 500, pxMul: 2.0, lh: 1.12, alpha: 1 },
-  { key: "roman", font: "Archivo", weight: 600, pxMul: 1.15, lh: 1.2, alpha: 0.96 },
-  { key: "english", font: "Archivo", weight: 600, pxMul: 1.15, lh: 1.2, alpha: 0.92 },
+  { key: "urdu", font: "Noto Nastaliq Urdu", weight: 500, pxMul: 2.8, lh: 0.8, alpha: 1 },
+  { key: "roman", font: "Archivo", weight: 700, pxMul: 1.6, lh: 0.94, alpha: 0.96 },
+  { key: "english", font: "Archivo", weight: 700, pxMul: 1.6, lh: 0.94, alpha: 0.92 },
 ];
 function trCleanText(t) {
   return String(t == null ? "" : t).slice(0, 1500)
@@ -802,7 +802,7 @@ function trWrap(text, perLine) {
 }
 function trEstWidth(text, px, block) {
   /* Nastaliq estimate tang hai — safety factor taaki line bahar na jaye */
-  return estimateWidth(text, px, block.font) * (block.key === "urdu" ? 1.25 : 1.05);
+  return estimateWidth(text, px, block.font) * (block.key === "urdu" ? 0.55 : 0.8); /* v385 asal libass width naap kar */
 }
 function trWrapWidth(text, px, block, maxW) {
   const lines = []; let cur = "";
@@ -875,20 +875,32 @@ function buildTranslationEvents(W, H, style, meta, words, groups) {
        recitation ke waqt ke hisab se pages mein aage barhti hai */
     const layoutAt = (s) => blocks.map((b) =>
       Object.assign({}, b, { lines: trWrapFit(b.text, basePx * b.pxMul * s, b, maxW, perLine) }));
-    const slicePage = (lay, pages, page) => lay.map((b) => {
-      const n = b.lines.length;
-      let st = Math.floor(page * n / pages), en = Math.floor((page + 1) * n / pages);
-      if (en <= st && n) en = Math.min(n, st + 1);
-      return Object.assign({}, b, { lines: b.lines.slice(st, en) });
+    const slicePage = (lay, pages, page, scaleCur) => lay.map((b) => {
+      /* v385 client jaisa: lafzon ke barabar hisse, dono translations
+         saath aage barhti hain, line repeat/ruki nahi rehti */
+      if (pages <= 1) return b;
+      const ws = b.text.split(" ").filter(Boolean), nw = ws.length;
+      let st = Math.floor(page * nw / pages), en = Math.floor((page + 1) * nw / pages);
+      if (en <= st && nw) en = Math.min(nw, st + 1);
+      return Object.assign({}, b, {
+        lines: trWrapFit(ws.slice(st, en).join(" "), basePx * b.pxMul * scaleCur, b, maxW, perLine),
+      });
     });
     const stackH = (bs, s) => bs.reduce((h, b, bi) =>
       h + b.lines.length * basePx * b.pxMul * s * b.lh + (bi && b.lines.length ? basePx * 0.37 * s : 0), 0);
     let lpb = blocks.length >= 3 ? 2 : (blocks.length === 2 ? 3 : 5);
+    /* v385 client jaisa: page ayat ke lafzon se bhi bandha hai —
+       lambi ayat (13:17) mein har page ~14 lafz, Arabic progress
+       ke saath chhota hissa; chhoti ayat (88:1) ek page poori. */
+    const maxWords = Math.max(...blocks.map((b) => b.text.split(" ").filter(Boolean).length));
+    const chunkWords = blocks.length >= 2 ? 14 : 22;
+    if (blocks.length >= 2 && maxWords > chunkWords) lpb = 1; /* lambi ayat: 1 line har translation */
+    const pageCount = (lay, lp) => maxWords <= chunkWords ? 1
+      : Math.ceil(maxWords / (blocks.length >= 2 ? 9 : 16)); /* client jaisa hisaab */
     const fits = (s, lp) => {
       const lay = layoutAt(s);
-      const ml = Math.max(...lay.map((b) => b.lines.length));
-      const pg = Math.max(1, Math.ceil(ml / lp));
-      for (let i = 0; i < pg; i++) if (stackH(slicePage(lay, pg, i), s) > maxStackH) return false;
+      const pg = pageCount(lay, lp);
+      for (let i = 0; i < pg; i++) if (stackH(slicePage(lay, pg, i, s), s) > maxStackH) return false;
       return true;
     };
     let scale = 1, guard = 0;
@@ -896,11 +908,10 @@ function buildTranslationEvents(W, H, style, meta, words, groups) {
     guard = 0;
     while (!fits(scale, lpb) && lpb > 1 && guard++ < 6) lpb--;
     const lay = layoutAt(scale);
-    const maxLines = Math.max(...lay.map((b) => b.lines.length));
-    const pages = Math.max(1, Math.ceil(maxLines / lpb));
+    const pages = pageCount(lay, lpb);
     const arY = clamp(style.posY == null ? 0.5 : style.posY, 0, 1);
     for (let page = 0; page < pages; page++) {
-      const show = slicePage(lay, pages, page);
+      const show = slicePage(lay, pages, page, scale);
       const h = stackH(show, scale), half = h / 2;
       /* default: stack ka TOP Arabic line ke neeche — centre fix karne
          se lambi stack Arabic par charh jati thi */

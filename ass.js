@@ -1,4 +1,4 @@
-// 1.4.31 v380 Arabic translation stack cloud: Urdu/Roman/English tarjuma Arabic ke neeche, toggles+size+words-per-line+posY
+// 1.4.32 v381 Wahiduddin bina credit, paged readable translation, cloud size preview jaisa (44:48 fix); 1.4.31 v380 Arabic translation stack cloud: Urdu/Roman/English tarjuma Arabic ke neeche, toggles+size+words-per-line+posY
 // 1.4.29 v354 minimal fade Roman Urdu cloud: alpha 0 se naram fade 600ms, movement na honay ke barabar, ek dam show nahi; Arabic waisa hi
 // 1.4.28 Simple Aesthetic Roman Urdu cloud par bhi (exact start, alpha 0.7 se, 0.30-0.55s smooth, halki movement cycle, blur nahi; Studio halka pop bhi); Arabic waisa hi
 // 1.4.27 Reference Style cloud par bhi (script rang wala lafz + chhote caps + HUGE keyword + neeche jama alfaaz); Arabic waisa hi
@@ -773,10 +773,18 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
    bharosa nahi (libass \an5 par MarginV ignore karta hai).
    Lambi ayat: pehle uniform auto-shrink (chaudai + stack unchai),
    phir width-wrap, aakhir mein stack screen ke andar clamp. */
+/* pxMul/lh preview parity ke liye naap kar rakhe hain (44:48 case,
+   2026-12-27): libass mein Nastaliq fs76 par glyph sirf ~64px aur
+   Poppins/Archivo fs54 par ~40px banta tha, jabke preview canvas
+   par Urdu 62px font ~90px glyph aur English 54px ~50px glyph deta
+   hai — export mein translation chhoti lagti thi. Ab cloud glyph
+   preview jaisa bara hai, aur lh is tarah hai ke line-height px
+   preview ke barabar rahe (Urdu 54*2*1.12=121 = 62*1.95,
+   Roman/English 54*1.15*1.2=75 = 54*1.38). */
 const TR_BLOCKS = [
-  { key: "urdu", font: "Noto Nastaliq Urdu", weight: 500, pxMul: 1.45, lh: 1.8, alpha: 1 },
-  { key: "roman", font: "Archivo", weight: 700, pxMul: 1, lh: 1.38, alpha: 0.96 },
-  { key: "english", font: "Poppins", weight: 400, pxMul: 0.92, lh: 1.38, alpha: 0.92 },
+  { key: "urdu", font: "Noto Nastaliq Urdu", weight: 500, pxMul: 2.0, lh: 1.12, alpha: 1 },
+  { key: "roman", font: "Archivo", weight: 700, pxMul: 1.15, lh: 1.2, alpha: 0.96 },
+  { key: "english", font: "Poppins", weight: 400, pxMul: 1.15, lh: 1.2, alpha: 0.92 },
 ];
 function trCleanText(t) {
   return String(t == null ? "" : t).slice(0, 1500)
@@ -806,6 +814,18 @@ function trWrapWidth(text, px, block, maxW) {
   if (cur) lines.push(cur);
   return lines;
 }
+function trWrapFit(text, px, block, maxW, perLine) {
+  /* v381: line screen ki safe width bhare, words-per-line had hai —
+     fixed chunks se tang column nahi banta */
+  const lines = []; let cur = "", curN = 0;
+  text.split(" ").filter(Boolean).forEach((w) => {
+    const cand = cur ? cur + " " + w : w;
+    if (cur && (curN >= perLine || trEstWidth(cand, px, block) > maxW)) { lines.push(cur); cur = w; curN = 1; }
+    else { cur = cand; curN++; }
+  });
+  if (cur) lines.push(cur);
+  return lines;
+}
 function buildTranslationEvents(W, H, style, meta, words, groups) {
   const tr = style.translation || {};
   const list = Array.isArray(meta.translations) ? meta.translations : [];
@@ -813,7 +833,7 @@ function buildTranslationEvents(W, H, style, meta, words, groups) {
   const size = clamp(+tr.size || 1, 0.5, 2);
   const perLine = clamp(Math.round(+tr.wordsPerLine || 6), 2, 12);
   const color = /^#[0-9a-f]{6}$/i.test(tr.color || "") ? tr.color : "#ffffff";
-  const basePx = Math.min(W * 0.041, H * 0.032) * size;
+  const basePx = Math.min(W * 0.05, H * 0.039) * size; /* v381 client jaisa readable base */
   /* ayat timing: endMark boundaries, warna groups */
   const segs = []; let cur = null;
   (words || []).forEach((w) => {
@@ -837,12 +857,12 @@ function buildTranslationEvents(W, H, style, meta, words, groups) {
     else if (seg && +meta.duration > seg.end) end = +meta.duration;
     else end = (seg ? seg.end : start + 2) + 0.42;
     if (!(end > start)) return;
+    const maxW = W * 0.90;
     const blocks = TR_BLOCKS.filter((b) => tr[b.key]).map((b) => {
       const text = trCleanText(entry[b.key]);
-      return text ? Object.assign({}, b, { lines: trWrap(text, perLine) }) : null;
+      return text ? Object.assign({}, b, { text }) : null;
     }).filter(Boolean);
     if (!blocks.length) return;
-    const maxW = W * 0.88;
     /* posY auto ho to stack Arabic ke neeche wali jagah mein hi fit
        ho — warna screen-clamp stack ko upar dhakel kar Arabic par
        charha deta hai (lambi ayat par naapa). posY user de to
@@ -851,44 +871,62 @@ function buildTranslationEvents(W, H, style, meta, words, groups) {
     const maxStackH = tr.posY == null
       ? Math.max(H * 0.18, Math.min(H * 0.56, H * 0.965 - (arY0 * H + H * 0.055)))
       : H * 0.56;
-    const measure = (s) => {
-      let h = 0, widest = 0;
-      blocks.forEach((b, bi) => {
-        const px = basePx * b.pxMul * s;
-        b.lines.forEach((ln) => { widest = Math.max(widest, trEstWidth(ln, px, b)); });
-        h += b.lines.length * px * b.lh + (bi ? basePx * 0.55 * s : 0);
-      });
-      return { h, widest };
-    };
-    let scale = 1, m = measure(1);
-    while (scale > 0.42 && (m.widest > maxW || m.h > maxStackH)) { scale *= 0.94; m = measure(scale); }
-    if (m.widest > maxW) { /* floor par bhi chaudi — width se dobara wrap */
-      blocks.forEach((b) => { b.lines = trWrapWidth(b.lines.join(" "), basePx * b.pxMul * scale, b, maxW); });
-      m = measure(scale);
-      while (scale > 0.22 && m.widest > maxW) { scale *= 0.94; m = measure(scale); } /* ek lamba lafz */
-    }
-    const arY = clamp(style.posY == null ? 0.5 : style.posY, 0, 1);
-    const half = m.h / 2;
-    /* default: stack ka TOP Arabic line ke neeche — centre fix karne
-       se lambi stack Arabic par charh jati thi */
-    let cy = tr.posY == null ? arY * H + H * 0.055 + half : clamp(+tr.posY, 0, 1) * H;
-    const lo = H * 0.045 + half, hi = H * 0.965 - half;
-    cy = lo > hi ? H / 2 : clamp(cy, lo, hi); /* stack hamesha screen ke andar */
-    let y = cy - half;
-    blocks.forEach((b, bi) => {
-      const px = basePx * b.pxMul * scale;
-      if (bi) y += basePx * 0.55 * scale;
-      b.lines.forEach((ln) => {
-        const lhPx = px * b.lh;
-        evs.push(makeEvent(W, {
-          start, end, layer: 2, word: ln, px, font: b.font, weight: b.weight, italic: false,
-          color, alpha: b.alpha, x: W / 2, yCenter: y + lhPx / 2, anchorMid: true,
-          fadeMs: 400, fadeOutMs: 220, outline: 0,
-          shadow: Math.max(1, px * 0.045), shadowAlpha: 0.85,
-        }));
-        y += lhPx;
-      });
+    /* v381: readable floor — is se neeche shrink nahi, lambi ayat
+       recitation ke waqt ke hisab se pages mein aage barhti hai */
+    const layoutAt = (s) => blocks.map((b) =>
+      Object.assign({}, b, { lines: trWrapFit(b.text, basePx * b.pxMul * s, b, maxW, perLine) }));
+    const slicePage = (lay, pages, page) => lay.map((b) => {
+      const n = b.lines.length;
+      let st = Math.floor(page * n / pages), en = Math.floor((page + 1) * n / pages);
+      if (en <= st && n) en = Math.min(n, st + 1);
+      return Object.assign({}, b, { lines: b.lines.slice(st, en) });
     });
+    const stackH = (bs, s) => bs.reduce((h, b, bi) =>
+      h + b.lines.length * basePx * b.pxMul * s * b.lh + (bi && b.lines.length ? basePx * 0.37 * s : 0), 0);
+    let lpb = blocks.length >= 3 ? 2 : (blocks.length === 2 ? 3 : 5);
+    const fits = (s, lp) => {
+      const lay = layoutAt(s);
+      const ml = Math.max(...lay.map((b) => b.lines.length));
+      const pg = Math.max(1, Math.ceil(ml / lp));
+      for (let i = 0; i < pg; i++) if (stackH(slicePage(lay, pg, i), s) > maxStackH) return false;
+      return true;
+    };
+    let scale = 1, guard = 0;
+    while (!fits(scale, lpb) && scale > 0.55 && guard++ < 40) scale *= 0.95;
+    guard = 0;
+    while (!fits(scale, lpb) && lpb > 1 && guard++ < 6) lpb--;
+    const lay = layoutAt(scale);
+    const maxLines = Math.max(...lay.map((b) => b.lines.length));
+    const pages = Math.max(1, Math.ceil(maxLines / lpb));
+    const arY = clamp(style.posY == null ? 0.5 : style.posY, 0, 1);
+    for (let page = 0; page < pages; page++) {
+      const show = slicePage(lay, pages, page);
+      const h = stackH(show, scale), half = h / 2;
+      /* default: stack ka TOP Arabic line ke neeche — centre fix karne
+         se lambi stack Arabic par charh jati thi */
+      let cy = tr.posY == null ? arY * H + H * 0.055 + half : clamp(+tr.posY, 0, 1) * H;
+      const lo = H * 0.045 + half, hi = H * 0.965 - half;
+      cy = lo > hi ? H / 2 : clamp(cy, lo, hi); /* stack hamesha screen ke andar */
+      const pStart = start + (end - start) * page / pages;
+      const pEnd = page === pages - 1 ? end : start + (end - start) * (page + 1) / pages - 0.12;
+      if (!(pEnd > pStart)) continue;
+      let y = cy - half;
+      show.forEach((b, bi) => {
+        if (!b.lines.length) return;
+        const px = basePx * b.pxMul * scale;
+        if (bi) y += basePx * 0.37 * scale;
+        b.lines.forEach((ln) => {
+          const lhPx = px * b.lh;
+          evs.push(makeEvent(W, {
+            start: pStart, end: pEnd, layer: 2, word: ln, px, font: b.font, weight: b.weight, italic: false,
+            color, alpha: b.alpha, x: W / 2, yCenter: y + lhPx / 2, anchorMid: true,
+            fadeMs: pages > 1 ? 250 : 400, fadeOutMs: 220, outline: 0,
+            shadow: Math.max(1, px * 0.045), shadowAlpha: 0.85,
+          }));
+          y += lhPx;
+        });
+      });
+    }
   });
   return evs;
 }

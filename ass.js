@@ -1,4 +1,4 @@
-// 1.4.32 v381 Wahiduddin bina credit, paged readable translation, cloud size preview jaisa (44:48 fix); 1.4.31 v380 Arabic translation stack cloud: Urdu/Roman/English tarjuma Arabic ke neeche, toggles+size+words-per-line+posY
+// 1.4.33 v383 translation font preview jaisa (Urdu Nastaliq 500, Roman/English Archivo 600); 1.4.32 v381 Wahiduddin bina credit, paged readable translation, cloud size preview jaisa (44:48 fix); 1.4.31 v380 Arabic translation stack cloud: Urdu/Roman/English tarjuma Arabic ke neeche, toggles+size+words-per-line+posY
 // 1.4.29 v354 minimal fade Roman Urdu cloud: alpha 0 se naram fade 600ms, movement na honay ke barabar, ek dam show nahi; Arabic waisa hi
 // 1.4.28 Simple Aesthetic Roman Urdu cloud par bhi (exact start, alpha 0.7 se, 0.30-0.55s smooth, halki movement cycle, blur nahi; Studio halka pop bhi); Arabic waisa hi
 // 1.4.27 Reference Style cloud par bhi (script rang wala lafz + chhote caps + HUGE keyword + neeche jama alfaaz); Arabic waisa hi
@@ -783,8 +783,8 @@ function buildArabicLineEvents(W, H, grp, grpEnd, style, meta) {
    Roman/English 54*1.15*1.2=75 = 54*1.38). */
 const TR_BLOCKS = [
   { key: "urdu", font: "Noto Nastaliq Urdu", weight: 500, pxMul: 2.0, lh: 1.12, alpha: 1 },
-  { key: "roman", font: "Archivo", weight: 700, pxMul: 1.15, lh: 1.2, alpha: 0.96 },
-  { key: "english", font: "Poppins", weight: 400, pxMul: 1.15, lh: 1.2, alpha: 0.92 },
+  { key: "roman", font: "Archivo", weight: 600, pxMul: 1.15, lh: 1.2, alpha: 0.96 },
+  { key: "english", font: "Archivo", weight: 600, pxMul: 1.15, lh: 1.2, alpha: 0.92 },
 ];
 function trCleanText(t) {
   return String(t == null ? "" : t).slice(0, 1500)

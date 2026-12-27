@@ -833,7 +833,7 @@ function buildTranslationEvents(W, H, style, meta, words, groups) {
   const size = clamp(+tr.size || 1, 0.5, 2);
   const perLine = clamp(Math.round(+tr.wordsPerLine || 6), 2, 12);
   const color = /^#[0-9a-f]{6}$/i.test(tr.color || "") ? tr.color : "#ffffff";
-  const basePx = Math.min(W * 0.05, H * 0.039) * size; /* v381 client jaisa readable base */
+  const basePx = Math.min(W * 0.05, 54) * size; /* v387 ratio: preview jaisa absolute base har ratio mein (16:9 par H wala hisaab chhota kar deta tha) */
   /* ayat timing: endMark boundaries, warna groups */
   const segs = []; let cur = null;
   (words || []).forEach((w) => {
